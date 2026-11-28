@@ -118,21 +118,13 @@ class InventaireBusiness
     }
 
     /**
-     * Supprime un inventaire en cours que l'on ne veut pas terminer, avec son périmètre et
-     * sa saisie. La branche est libérée pour un nouvel inventaire.
-     *
-     * @throws ArrayException si l'inventaire est validé
+     * Supprime un inventaire, en cours ou validé, avec son périmètre et sa saisie. Une
+     * branche en cours est libérée pour un nouvel inventaire ; les écarts déjà traités
+     * restent appliqués au stock.
      */
     public static function supprimer(int $inventaireId): void
     {
-        DB::transaction(function () use ($inventaireId) {
-            $inventaire = Inventaire::lockForUpdate()->findOrFail($inventaireId);
-            if ($inventaire->statut !== 'EN_COURS') {
-                throw new ArrayException([], "L'inventaire « {$inventaire->designation} » est validé, il ne peut plus être supprimé");
-            }
-
-            $inventaire->delete();
-        });
+        Inventaire::findOrFail($inventaireId)->delete();
     }
 
     /**

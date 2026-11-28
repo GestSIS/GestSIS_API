@@ -63,7 +63,7 @@ class InventaireController extends Controller
     }
 
     /**
-     * Supprime un inventaire en cours, avec sa saisie.
+     * Supprime un inventaire, en cours ou validé, avec sa saisie.
      */
     public function destroy(int $id): JsonResponse
     {

@@ -35,12 +35,18 @@ class InventaireSuppressionTest extends TestCase
         $this->assertModelMissing($ligne);
     }
 
-    public function testSupprimerUnInventaireValideEstRefuse(): void
+    public function testSupprimerUnInventaireValideGardeLesEcartsTraitesAuStock(): void
     {
         $this->inventaire->update(['statut' => 'VALIDE']);
+        $racine = InventaireEmplacement::factory()->create(['inventaire_id' => $this->inventaire->id]);
+        $ligne = InventaireLigne::factory()->for($racine, 'inventaireEmplacement')->absent()->create(['decision' => 'SORTIR_DU_STOCK']);
+        $ligne->article->update(['supprime_le' => '2026-11-20']);
 
-        $this->supprimer()->assertStatus(422);
-        $this->assertModelExists($this->inventaire);
+        $this->supprimer()->assertStatus(204);
+
+        $this->assertModelMissing($this->inventaire);
+        $this->assertModelMissing($ligne);
+        $this->assertNotNull($ligne->article->refresh()->supprime_le);
     }
 
     private function supprimer(): TestResponse
