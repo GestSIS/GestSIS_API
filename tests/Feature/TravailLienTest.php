@@ -277,6 +277,23 @@ class TravailLienTest extends TestCase
         $this->assertSame(TravauxBusiness::TRAVAIL_STATUT_VALIDE, $travail->fresh()->statut);
     }
 
+    public function testReviewQuantiteModifieeSansJustificationRefuse()
+    {
+        $travail = $this->ajouter(['exercice_id' => $this->exercice->id]);
+
+        $this->expectException(ArrayException::class);
+        TravauxBusiness::review($travail->id, true, '  ', 3, true, false, false);
+    }
+
+    public function testReviewQuantiteModifieeAvecJustificationAccepte()
+    {
+        $travail = $this->ajouter(['exercice_id' => $this->exercice->id]);
+
+        TravauxBusiness::review($travail->id, true, 'Arrivé en retard', 3, true, false, false);
+
+        $this->assertEquals(3, $travail->fresh()->quantite);
+    }
+
     public function testReviewFicheLieeSansAucunDroitRefuse()
     {
         $travail = $this->ajouter(['exercice_id' => $this->exercice->id]);

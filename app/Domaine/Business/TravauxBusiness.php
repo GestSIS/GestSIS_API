@@ -268,6 +268,11 @@ class TravauxBusiness
             throw new ArrayException([], 'Travail déjà imputé');
         }
 
+        // Une quantité corrigée lors de la revue doit être justifiée, par transparence envers le sapeur
+        if ($quantite !== null && (float) $travail->quantite != $quantite && trim($justification) === '') {
+            throw new ArrayException(['justification' => 'Obligatoire lorsque la quantité est modifiée'], 'Justifiez la modification de quantité');
+        }
+
         $travail->statut = $accepte ? self::TRAVAIL_STATUT_VALIDE : self::TRAVAIL_STATUT_INVALIDE;
         $travail->justification = $justification;
         if ($quantite) {
