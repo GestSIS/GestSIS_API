@@ -46,6 +46,12 @@ RUN set -e ; \
     wget -qO DMSans.ttf "https://github.com/googlefonts/dm-fonts/raw/${DM_FONTS_COMMIT}/Sans/fonts/variable/DMSans%5Bopsz,wght%5D.ttf" ; \
     wget -qO DMSans-Italic.ttf "https://github.com/googlefonts/dm-fonts/raw/${DM_FONTS_COMMIT}/Sans/fonts/variable/DMSans-Italic%5Bopsz,wght%5D.ttf"
 
+# Utilisateur non-root avec l'UID/GID de l'hôte : les fichiers créés dans le bind mount lui appartiennent
+ARG UID=1000
+ARG GID=1000
+RUN groupadd -g $GID dev && useradd -m -u $UID -g $GID dev
+USER dev
+
 WORKDIR /app
 
 RUN git config --global --add safe.directory /app
