@@ -60,8 +60,14 @@ jobs:
             sleep 2
           done
 
-      - name: Run migrations and seed database
-        run: php artisan migrate:fresh --seed --force
+      - name: Create test database
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -u root -proot -e "CREATE DATABASE IF NOT EXISTS test; GRANT ALL PRIVILEGES ON test.* TO 'gestsis'@'%'; FLUSH PRIVILEGES;"
+
+      - name: Run migrations and seed databases
+        run: |
+          php artisan migrate:fresh --seed --force
+          DB_DATABASE=test php artisan migrate:fresh --seed --force
         env:
           DB_HOST: 127.0.0.1
 
