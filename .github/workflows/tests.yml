@@ -14,7 +14,6 @@ jobs:
         image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: hs
           MYSQL_USER: gestsis
           MYSQL_PASSWORD: pwd
         ports:
@@ -60,14 +59,14 @@ jobs:
             sleep 2
           done
 
-      - name: Create test database
+      # Une base par SIS de DB_LISTE (.env), comme docker-compose/mysql/gestsis.sql
+      - name: Create, migrate and seed SIS databases
         run: |
-          mysql -h 127.0.0.1 -P 3306 -u root -proot -e "CREATE DATABASE IF NOT EXISTS test; GRANT ALL PRIVILEGES ON test.* TO 'gestsis'@'%'; FLUSH PRIVILEGES;"
-
-      - name: Run migrations and seed databases
-        run: |
-          php artisan migrate:fresh --seed --force
-          DB_DATABASE=test php artisan migrate:fresh --seed --force
+          set -euo pipefail
+          for db in $(grep '^DB_LISTE=' .env | cut -d= -f2 | tr ',' ' '); do
+            mysql -h 127.0.0.1 -P 3306 -u root -proot -e "CREATE DATABASE \`$db\`; GRANT ALL PRIVILEGES ON \`$db\`.* TO 'gestsis'@'%';"
+            DB_DATABASE=$db php artisan migrate:fresh --seed --force
+          done
         env:
           DB_HOST: 127.0.0.1
 
@@ -75,5 +74,6 @@ jobs:
         run: php artisan test --compact
         env:
           DB_HOST: 127.0.0.1
+          DB_DATABASE: hs
           TYPST_BIN_PATH: ${{ github.workspace }}/typst/typst
           TYPST_FONT_PATH: ${{ github.workspace }}/typst/fonts
