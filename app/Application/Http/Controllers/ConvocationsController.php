@@ -3,6 +3,7 @@
 namespace App\Application\Http\Controllers;
 
 use App\Domaine\Business\ExerciceBusiness;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
@@ -122,6 +123,29 @@ class ConvocationsController extends Controller
             'data' => [
                 'statut' => $statut,
                 'sapeurs' => ExerciceBusiness::listeSapeurOfExerciceById($exerciceId),
+            ]
+        ]);
+    }
+
+    /**
+     * Convoque ou déconvoque plusieurs sapeurs d'un exercice en une seule requête
+     */
+    public function updateConvocations(Request $request, int $exerciceId): JsonResponse
+    {
+        $data = $request->validate([
+            'sapeurs' => 'required|array|min:1',
+            'sapeurs.*' => 'integer|distinct',
+            'convoque' => 'required|boolean',
+        ]);
+
+        $perms = $request->attributes->get('permissions', []);
+        $hasValidationPermission = in_array('exercice.validation', $perms);
+
+        $statut = ExerciceBusiness::updateConvocations($exerciceId, $data['sapeurs'], $data['convoque'], $hasValidationPermission);
+        return response()->json([
+            'data' => [
+                'statut' => $statut,
+                'sapeurs' => ExerciceBusiness::listeSapeurOfExerciceById($exerciceId, true),
             ]
         ]);
     }

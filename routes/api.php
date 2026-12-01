@@ -390,6 +390,8 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
         Route::delete('exercices/{id}/sapeurs', [ConvocationsController::class, 'destroy'])->name('api.v2.exercices.sapeurs.delete');
         // Update presence
         Route::post('exercices/presence/{presenceId}', [ConvocationsController::class, 'updatePresence'])->name('api.v2.exercices.presence.update');
+        // Convocations groupées
+        Route::put('exercices/{id}/convocations', [ConvocationsController::class, 'updateConvocations'])->name('api.v2.exercices.convocations.update');
 
         // Heures supp
 

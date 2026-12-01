@@ -582,6 +582,32 @@ class ExerciceBusiness
     }
 
     /**
+     * Convoque ou déconvoque plusieurs sapeurs d'un exercice
+     *
+     * @param array<int, int> $sapeurIds
+     * @throws ArrayException
+     */
+    public static function updateConvocations(int $exerciceId, array $sapeurIds, bool $convoque, bool $hasValidationPermission): int
+    {
+        $statut = Exercice::findOrFail($exerciceId)->statut;
+        if ($statut == self::EXERCICE_STATUT_ANNULE || $statut > self::EXERCICE_STATUT_VALIDE) {
+            throw new ArrayException([], 'Impossible de modifier un exercice déjà imputé');
+        }
+        if (!$hasValidationPermission && $statut >= self::EXERCICE_STATUT_VALIDE) {
+            throw new ArrayException([$statut], 'Permissions insuffisantes pour modifier les présences.');
+        }
+
+        $presences = ExerciceSapeur::where('exercice_id', $exerciceId)->whereIn('sapeur_id', $sapeurIds);
+        if ($presences->count() !== count($sapeurIds)) {
+            throw new ArrayException([], "Certains sapeurs ne font pas partie de l'exercice.");
+        }
+
+        $presences->update(['convoque' => $convoque]);
+
+        return self::updateStatut($exerciceId);
+    }
+
+    /**
      * Modification de sapeurs d'un exercice
      *
      * @param $data

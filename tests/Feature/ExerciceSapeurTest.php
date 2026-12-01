@@ -353,4 +353,150 @@ class ExerciceSapeurTest extends TestCase
             'sapeur_id' => $sapeurId,
         ]);
     }
+
+    /**
+     * Ajoute les sapeurs donnés à un nouvel exercice, sans convocation ni saisie.
+     *
+     * @param array<int, int> $sapeurIds
+     * @return int id de l'exercice
+     */
+    private function creerExerciceAvecSapeurs(array $sapeurIds): int
+    {
+        $exerciceData = Exercice::factory()->make()->toArray();
+        $exerciceId = $this->json('POST', '/api/v2/exercices', $exerciceData)->json('data.id');
+
+        $sapeurs = array_map(fn($sapeurId) => [
+            'sapeur_id' => $sapeurId,
+            'convoque' => 0,
+            'present' => 0,
+            'absent' => 0,
+            'remplace' => 0,
+            'amende' => 0,
+            'excuse_type_id' => null,
+        ], $sapeurIds);
+        $this->json('POST', '/api/v2/exercices/' . $exerciceId . '/sapeurs', ['sapeurs' => $sapeurs])->assertStatus(201);
+
+        return $exerciceId;
+    }
+
+    /**
+     * Seuls les sapeurs envoyés changent de convocation, et le statut est recalculé
+     * (des convoqué·e·s sans saisie rendent l'exercice incomplet).
+     *
+     * @return void
+     */
+    public function testUpdateConvocationsModifieSeulementLesSapeursEnvoyes()
+    {
+        $exerciceId = $this->creerExerciceAvecSapeurs([1, 2, 3]);
+
+        $response = $this->json('PUT', '/api/v2/exercices/' . $exerciceId . '/convocations', [
+            'sapeurs' => [1, 2],
+            'convoque' => true,
+        ]);
+
+        $response
+            ->assertStatus(200)
+            ->assertJsonPath('data.statut', 1)
+            ->assertJsonCount(3, 'data.sapeurs');
+
+        $this->assertDatabaseHas('exercice_sapeur', ['exercice_id' => $exerciceId, 'sapeur_id' => 1, 'convoque' => 1]);
+        $this->assertDatabaseHas('exercice_sapeur', ['exercice_id' => $exerciceId, 'sapeur_id' => 2, 'convoque' => 1]);
+        $this->assertDatabaseHas('exercice_sapeur', ['exercice_id' => $exerciceId, 'sapeur_id' => 3, 'convoque' => 0]);
+        $this->assertDatabaseHas('exercices', ['id' => $exerciceId, 'statut' => 1]);
+    }
+
+    /**
+     * Déconvoquer des sapeurs.
+     *
+     * @return void
+     */
+    public function testUpdateConvocationsDeconvoque()
+    {
+        $exerciceId = $this->creerExerciceAvecSapeurs([1, 2]);
+        $this->json('PUT', '/api/v2/exercices/' . $exerciceId . '/convocations', ['sapeurs' => [1, 2], 'convoque' => true]);
+
+        $response = $this->json('PUT', '/api/v2/exercices/' . $exerciceId . '/convocations', [
+            'sapeurs' => [1, 2],
+            'convoque' => false,
+        ]);
+
+        $response->assertStatus(200)->assertJsonPath('data.statut', 2);
+        $this->assertDatabaseMissing('exercice_sapeur', ['exercice_id' => $exerciceId, 'convoque' => 1]);
+    }
+
+    /**
+     * Un sapeur qui ne fait pas partie de l'exercice est refusé, sans modification partielle.
+     *
+     * @return void
+     */
+    public function testUpdateConvocationsRefuseSapeurHorsExercice()
+    {
+        $exerciceId = $this->creerExerciceAvecSapeurs([1]);
+
+        $response = $this->json('PUT', '/api/v2/exercices/' . $exerciceId . '/convocations', [
+            'sapeurs' => [1, 2],
+            'convoque' => true,
+        ]);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonPath('message', "Certains sapeurs ne font pas partie de l'exercice.");
+        $this->assertDatabaseHas('exercice_sapeur', ['exercice_id' => $exerciceId, 'sapeur_id' => 1, 'convoque' => 0]);
+    }
+
+    /**
+     * Exercice validé : refusé sans la permission de validation (absente en environnement de test).
+     *
+     * @return void
+     */
+    public function testUpdateConvocationsRefuseExerciceValideSansPermission()
+    {
+        $exerciceId = $this->creerExerciceAvecSapeurs([1]);
+        Exercice::find($exerciceId)->update(['statut' => 3]); // Validé
+
+        $response = $this->json('PUT', '/api/v2/exercices/' . $exerciceId . '/convocations', [
+            'sapeurs' => [1],
+            'convoque' => true,
+        ]);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Permissions insuffisantes pour modifier les présences.');
+        $this->assertDatabaseHas('exercice_sapeur', ['exercice_id' => $exerciceId, 'sapeur_id' => 1, 'convoque' => 0]);
+    }
+
+    /**
+     * Exercice imputé : plus modifiable.
+     *
+     * @return void
+     */
+    public function testUpdateConvocationsRefuseExerciceImpute()
+    {
+        $exerciceId = $this->creerExerciceAvecSapeurs([1]);
+        Exercice::find($exerciceId)->update(['statut' => 4]); // Imputé
+
+        $response = $this->json('PUT', '/api/v2/exercices/' . $exerciceId . '/convocations', [
+            'sapeurs' => [1],
+            'convoque' => true,
+        ]);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Impossible de modifier un exercice déjà imputé');
+        $this->assertDatabaseHas('exercice_sapeur', ['exercice_id' => $exerciceId, 'sapeur_id' => 1, 'convoque' => 0]);
+    }
+
+    /**
+     * La liste des sapeurs et la valeur de convocation sont obligatoires.
+     *
+     * @return void
+     */
+    public function testUpdateConvocationsValidation()
+    {
+        $exerciceId = $this->creerExerciceAvecSapeurs([1]);
+
+        $response = $this->json('PUT', '/api/v2/exercices/' . $exerciceId . '/convocations', []);
+
+        $response->assertStatus(422)->assertJsonValidationErrors(['sapeurs', 'convoque']);
+    }
 }
