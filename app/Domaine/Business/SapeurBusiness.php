@@ -8,6 +8,7 @@ use App\Application\Typst\TypstToPdfGenerator;
 use App\Domaine\Exceptions\ArrayException;
 use App\Domaine\Exceptions\NotReportableException;
 use App\Domaine\Business\Materiel\ArticleBusiness;
+use App\Models\Absence;
 use App\Models\Article;
 use App\Models\ArticleAttribution;
 use App\Models\ControleMedical;
@@ -18,6 +19,7 @@ use App\Models\ExerciceSapeur;
 use App\Models\FonctionSapeur;
 use App\Models\GradeSapeur;
 use App\Models\GroupeSapeur;
+use App\Models\IcsToken;
 use App\Models\Intervention;
 use App\Models\InterventionSapeur;
 use App\Models\Mutation;
@@ -425,19 +427,24 @@ class SapeurBusiness
             throw new NotReportableException([], "Impossible de supprimer un sapeur ayant été chef d'intervention");
         }
 
-        CoursSapeur::where('sapeur_id', $sapeurId)->delete();
-        Permis::where('sapeur_id', $sapeurId)->delete();
-        GradeSapeur::where('sapeur_id', $sapeurId)->delete();
-        FonctionSapeur::where('sapeur_id', $sapeurId)->delete();
-        SapeurTelephone::where('sapeur_id', $sapeurId)->delete();
-        ExerciceSapeur::where('sapeur_id', $sapeurId)->delete();
-        InterventionSapeur::where('sapeur_id', $sapeurId)->delete();
-        Quittance::where('sapeur_id', $sapeurId)->delete();
-        GroupeSapeur::where('sapeur_id', $sapeurId)->delete();
-        ControleMedical::where('sapeur_id', $sapeurId)->delete();
-        Mutation::where('sapeur_id', $sapeurId)->delete();
-        Travail::where('sapeur_id', $sapeurId)->delete();
-        Sapeur::findOrFail($sapeurId)->delete();
+        // Transaction : un échec en cours de route ne doit pas laisser un sapeur à moitié supprimé
+        DB::transaction(function () use ($sapeurId) {
+            CoursSapeur::where('sapeur_id', $sapeurId)->delete();
+            Permis::where('sapeur_id', $sapeurId)->delete();
+            GradeSapeur::where('sapeur_id', $sapeurId)->delete();
+            FonctionSapeur::where('sapeur_id', $sapeurId)->delete();
+            SapeurTelephone::where('sapeur_id', $sapeurId)->delete();
+            ExerciceSapeur::where('sapeur_id', $sapeurId)->delete();
+            InterventionSapeur::where('sapeur_id', $sapeurId)->delete();
+            Quittance::where('sapeur_id', $sapeurId)->delete();
+            GroupeSapeur::where('sapeur_id', $sapeurId)->delete();
+            ControleMedical::where('sapeur_id', $sapeurId)->delete();
+            Mutation::where('sapeur_id', $sapeurId)->delete();
+            Travail::where('sapeur_id', $sapeurId)->delete();
+            Absence::where('sapeur_id', $sapeurId)->delete();
+            IcsToken::where('sapeur_id', $sapeurId)->delete();
+            Sapeur::findOrFail($sapeurId)->delete();
+        });
     }
 
     public static function addCours(int $sapeurId, $data)
