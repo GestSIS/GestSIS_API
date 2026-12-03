@@ -187,12 +187,73 @@ class TravailImputationTest extends TestCase
         $this->imputerExercice();
 
         $exercice = $this->exercice->fresh(['localite']);
-        $designationExercice = "{$exercice->localite->designation} ({$exercice->lieu}) {$exercice->designation}";
+        $designationExercice = "{$exercice->localite->designation} ({$exercice->lieu}), {$exercice->designation}";
         $ecritures = Ecriture::where('travail_id', $fiche->id)->get();
         $this->assertCount(2, $ecritures);
         foreach ($ecritures as $ecriture) {
             $this->assertSame($designationExercice, $ecriture->designation);
-            $this->assertSame('Rédition - Nettoyage tuyaux', $ecriture->complement);
+            $this->assertSame('Rédition, Nettoyage tuyaux', $ecriture->complement);
+        }
+    }
+
+    public function testDesignationExerciceOmetLocaliteTiretEtLieuVide()
+    {
+        $this->exercice->update(['localite_id' => 99, 'lieu' => '', 'designation' => 'Slow - UP']);
+        $fiche = $this->fiche(['exercice_id' => $this->exercice->id], TravauxBusiness::TRAVAIL_STATUT_VALIDE);
+
+        $this->imputerExercice();
+
+        $ecritures = Ecriture::where('travail_id', $fiche->id)->get();
+        $this->assertCount(2, $ecritures);
+        foreach ($ecritures as $ecriture) {
+            $this->assertSame('Slow - UP', $ecriture->designation);
+        }
+    }
+
+    public function testDesignationExerciceSansLieuSepareLocaliteParVirgule()
+    {
+        $this->exercice->update(['lieu' => '', 'designation' => 'Séance Etat-major']);
+        $fiche = $this->fiche(['exercice_id' => $this->exercice->id], TravauxBusiness::TRAVAIL_STATUT_VALIDE);
+
+        $this->imputerExercice();
+
+        $localite = $this->exercice->fresh(['localite'])->localite->designation;
+        $this->assertSame("{$localite}, Séance Etat-major", Ecriture::where('travail_id', $fiche->id)->first()->designation);
+    }
+
+    public function testMigrationNettoieDesignationsDejaGenerees()
+    {
+        $designations = [
+            'Courchapoix () Séance Etat-major' => 'Courchapoix, Séance Etat-major',
+            'Courchapoix (Hangar) Séance Etat-major' => 'Courchapoix (Hangar), Séance Etat-major',
+            '- () Slow - UP' => 'Slow - UP',
+            'La Chaux-des-Breuleux (Feu de cheminée) Rue du Jura 3' => 'La Chaux-des-Breuleux (Feu de cheminée), Rue du Jura 3',
+            'Courroux (Feu de cheminée) ' => 'Courroux (Feu de cheminée)',
+            'Désignation saisie à la main' => 'Désignation saisie à la main',
+        ];
+        $ids = [];
+        foreach (array_keys($designations) as $designation) {
+            $ids[$designation] = Ecriture::create([
+                'designation' => $designation,
+                'total' => 0,
+                'tarif' => 0,
+                'quantite' => 1,
+                'type_unite_id' => 2,
+                'sapeur_id' => $this->sapeurId,
+                'compte_id' => 1,
+                'exercice_comptable_id' => $this->exerciceComptableId,
+                'exercice_id' => $this->exercice->id,
+                'ecriture_categorie_id' => 1,
+                'date' => '2096-01-01',
+                'heure' => '00:00:00',
+                'module' => ImputationBusiness::ECRITURE_MODULE_EXERCICE,
+            ])->id;
+        }
+
+        (require database_path('migrations/2026_12_03_100000_nettoyer_designation_ecritures_evenements.php'))->up();
+
+        foreach ($designations as $avant => $apres) {
+            $this->assertSame($apres, Ecriture::find($ids[$avant])->designation, $avant);
         }
     }
 
@@ -202,10 +263,28 @@ class TravailImputationTest extends TestCase
         $this->imputerIntervention();
 
         $intervention = $this->intervention->fresh(['localite', 'typeIntervention']);
-        $designationIntervention = "{$intervention->localite->designation} ({$intervention->typeIntervention->designation}) {$intervention->lieu}";
+        $designationIntervention = "{$intervention->localite->designation} ({$intervention->typeIntervention->designation}), {$intervention->lieu}";
         $ecriture = Ecriture::where('travail_id', $fiche->id)->first();
         $this->assertSame($designationIntervention, $ecriture->designation);
-        $this->assertSame('Rédition - Nettoyage tuyaux', $ecriture->complement);
+        $this->assertSame('Rédition, Nettoyage tuyaux', $ecriture->complement);
+    }
+
+    public function testMigrationRemplaceTiretParVirguleDansEcrituresTravaux()
+    {
+        $libre = $this->fiche([], TravauxBusiness::TRAVAIL_STATUT_VALIDE);
+        $liee = $this->fiche(['exercice_id' => $this->exercice->id], TravauxBusiness::TRAVAIL_STATUT_VALIDE);
+        ImputationBusiness::imputerTravaux([$libre->id]);
+        $this->imputerExercice();
+        Ecriture::where('travail_id', $libre->id)->update(['designation' => 'Rédition - Nettoyage tuyaux']);
+        Ecriture::where('travail_id', $liee->id)->update(['complement' => 'Rédition - Nettoyage tuyaux']);
+        $manuelle = Ecriture::where('travail_id', $libre->id)->first();
+        $manuelle->update(['designation' => 'Rédition - modifiée à la main']);
+
+        (require database_path('migrations/2026_12_03_110000_virgule_designation_ecritures_travaux.php'))->up();
+
+        $this->assertSame('Rédition - modifiée à la main', $manuelle->fresh()->designation);
+        $this->assertSame(['Rédition, Nettoyage tuyaux'], Ecriture::where('travail_id', $libre->id)->whereKeyNot($manuelle->id)->pluck('designation')->all());
+        $this->assertSame(['Rédition, Nettoyage tuyaux'], Ecriture::where('travail_id', $liee->id)->pluck('complement')->unique()->values()->all());
     }
 
     public function testFicheLibreGardeSaDesignationSansComplement()
@@ -215,7 +294,7 @@ class TravailImputationTest extends TestCase
         ImputationBusiness::imputerTravaux([$libre->id]);
 
         $ecriture = Ecriture::where('travail_id', $libre->id)->first();
-        $this->assertSame('Rédition - Nettoyage tuyaux', $ecriture->designation);
+        $this->assertSame('Rédition, Nettoyage tuyaux', $ecriture->designation);
         $this->assertNull($ecriture->complement);
     }
 

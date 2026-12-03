@@ -1420,7 +1420,10 @@ class ImputationBusiness
                 throw new ArrayException([], "Type de travail introuvable pour le travail ID {$travail->id}");
             }
 
-            $nature = $type->designation . " - " . $travail->designation;
+            $nature = implode(', ', array_filter(
+                [trim($type->designation ?? ''), trim($travail->designation ?? '')],
+                fn(string $part) => $part !== ''
+            ));
             foreach ($type->fonctions as $fonction) {
                 $ecritures[] = [
                     'tarif' => $fonction->tarif,
@@ -1451,15 +1454,29 @@ class ImputationBusiness
      */
     private static function designationIntervention(Intervention $intervention): string
     {
-        return "{$intervention->localite->designation} ({$intervention->typeIntervention->designation}) {$intervention->lieu}";
+        $localite = $intervention->localite->designation;
+        $localiteEtType = trim(($localite === '-' ? '' : $localite) . " ({$intervention->typeIntervention->designation})");
+
+        return implode(', ', array_filter(
+            [$localiteEtType, trim($intervention->lieu ?? '')],
+            fn(string $part) => $part !== ''
+        ));
     }
 
     /**
-     * Désignation des écritures d'un exercice (présences et fiches liées).
+     * Désignation des écritures d'un exercice (présences et fiches liées) :
+     * "Localité (lieu), désignation". La localité "-" et un lieu vide sont omis.
      */
     private static function designationExercice(Exercice $exercice): string
     {
-        return "{$exercice->localite->designation} ({$exercice->lieu}) {$exercice->designation}";
+        $localite = $exercice->localite->designation;
+        $lieu = trim($exercice->lieu ?? '');
+        $localiteEtLieu = trim(($localite === '-' ? '' : $localite) . ($lieu === '' ? '' : " ({$lieu})"));
+
+        return implode(', ', array_filter(
+            [$localiteEtLieu, trim($exercice->designation ?? '')],
+            fn(string $part) => $part !== ''
+        ));
     }
 
     /**
