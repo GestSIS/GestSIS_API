@@ -25,7 +25,9 @@ class DbsEcrituresDesignations extends Command
      */
     private const ANCIEN_FORMAT_EVENEMENT = '/^([^,()]*?) \(([^()]*)\)(?: (.*))?$/s';
 
-    protected $signature = 'dbs:ecritures-designations {--sis=* : Limiter à ces SIS}';
+    protected $signature = 'dbs:ecritures-designations
+        {--sis=* : Limiter à ces SIS}
+        {--dry-run : Afficher les modifications sans les enregistrer}';
 
     protected $description = 'Reprend au nouveau format la désignation des écritures des événements et fiches de travail';
 
@@ -39,25 +41,45 @@ class DbsEcrituresDesignations extends Command
                 return self::FAILURE;
             }
         }
+        $dryRun = (bool) $this->option('dry-run');
 
-        Sis::each(function (string $sis): void {
-            $evenements = $this->reprendreEvenements();
-            $travaux = $this->reprendreTravaux();
-            $this->info("SIS {$sis} : {$evenements} écriture(s) d'événement, {$travaux} écriture(s) de fiche de travail");
+        Sis::each(function (string $sis) use ($dryRun): void {
+            $modifications = [...$this->modificationsEvenements(), ...$this->modificationsTravaux()];
+
+            if ($modifications === []) {
+                $this->info("SIS {$sis} : aucune écriture à reprendre");
+
+                return;
+            }
+
+            $this->warn("SIS {$sis} : " . count($modifications) . ' écriture(s) ' . ($dryRun ? 'à reprendre (dry run)' : 'reprise(s)'));
+            $this->table(['ID', 'Champ', 'Avant', 'Après'], $modifications);
+
+            if ($dryRun) {
+                return;
+            }
+            DB::transaction(function () use ($modifications) {
+                foreach ($modifications as [$id, $colonne, , $apres]) {
+                    DB::table('ecritures')->where('id', $id)->update([$colonne => $apres]);
+                }
+            });
         }, $sisDemandes === [] ? null : $sisDemandes);
 
         return self::SUCCESS;
     }
 
-    private function reprendreEvenements(): int
+    /**
+     * @return array<int, array{0: int, 1: string, 2: string, 3: string}>
+     */
+    private function modificationsEvenements(): array
     {
-        $modifiees = 0;
+        $modifications = [];
 
         DB::table('ecritures')
             ->where(fn($query) => $query->whereNotNull('exercice_id')->orWhereNotNull('intervention_id'))
             ->where('designation', 'like', '% (%')
             ->select(['id', 'designation'])
-            ->chunkById(1000, function ($ecritures) use (&$modifiees) {
+            ->chunkById(1000, function ($ecritures) use (&$modifications) {
                 foreach ($ecritures as $ecriture) {
                     if (preg_match(self::ANCIEN_FORMAT_EVENEMENT, $ecriture->designation, $matches) !== 1) {
                         continue;
@@ -69,29 +91,35 @@ class DbsEcrituresDesignations extends Command
                     $designation = implode(', ', array_filter([$tete, $suite], fn(string $part) => $part !== ''));
 
                     if ($designation !== $ecriture->designation) {
-                        DB::table('ecritures')->where('id', $ecriture->id)->update(['designation' => $designation]);
-                        $modifiees++;
+                        $modifications[] = [$ecriture->id, 'designation', $ecriture->designation, $designation];
                     }
                 }
             });
 
-        return $modifiees;
+        return $modifications;
     }
 
-    private function reprendreTravaux(): int
+    /**
+     * @return array<int, array{0: int, 1: string, 2: string, 3: string}>
+     */
+    private function modificationsTravaux(): array
     {
-        $modifiees = 0;
+        $modifications = [];
 
         foreach (['designation', 'complement'] as $colonne) {
-            $modifiees += DB::update("
-                UPDATE ecritures
+            $lignes = DB::select("
+                SELECT ecritures.id, ecritures.{$colonne} AS avant,
+                    CONCAT_WS(', ', NULLIF(TRIM(travail_types.designation), ''), NULLIF(TRIM(travaux.designation), '')) AS apres
+                FROM ecritures
                 JOIN travaux ON travaux.id = ecritures.travail_id
                 JOIN travail_types ON travail_types.id = travaux.travail_type_id
-                SET ecritures.{$colonne} = CONCAT_WS(', ', NULLIF(TRIM(travail_types.designation), ''), NULLIF(TRIM(travaux.designation), ''))
                 WHERE ecritures.{$colonne} = CONCAT(travail_types.designation, ' - ', travaux.designation)
             ");
+            foreach ($lignes as $ligne) {
+                $modifications[] = [$ligne->id, $colonne, $ligne->avant, $ligne->apres];
+            }
         }
 
-        return $modifiees;
+        return $modifications;
     }
 }

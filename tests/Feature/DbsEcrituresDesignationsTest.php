@@ -102,6 +102,19 @@ class DbsEcrituresDesignationsTest extends TestCase
         }
     }
 
+    public function testDryRunAfficheLesDifferencesSansLesEnregistrer(): void
+    {
+        $ecriture = $this->ecriture(['designation' => 'Courchapoix () Séance Etat-major', 'exercice_id' => $this->exercice->id]);
+
+        $this->artisan('dbs:ecritures-designations', ['--sis' => [self::SIS], '--dry-run' => true])
+            ->expectsTable(['ID', 'Champ', 'Avant', 'Après'], [
+                [$ecriture->id, 'designation', 'Courchapoix () Séance Etat-major', 'Courchapoix, Séance Etat-major'],
+            ])
+            ->assertSuccessful();
+
+        $this->assertSame('Courchapoix () Séance Etat-major', $ecriture->fresh()->designation);
+    }
+
     public function testNeModifiePasUneDesignationDejaReprise(): void
     {
         $designations = [
