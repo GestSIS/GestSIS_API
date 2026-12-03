@@ -15,7 +15,7 @@
     [#civilites.at(str(sapeur.civilite_id)) \
       #sapeur.nom #sapeur.prenom \
       #sapeur.rue #sapeur.no_rue \
-      #localites.at(str(sapeur.localite_id)) \ ],
+      #localites.at(str(sapeur.localite_id)).complete \ ],
   )
   v(2cm)
   params.texte_debut
@@ -34,7 +34,7 @@
           [#formatDate(exercice.date)],
           [#formatTime(exercice.heure)#if params.affichage_duree [-#formatTime(exercice.heure, duree: exercice.duree)]],
           [#exercice.designation],
-          [#(localites.at(str(exercice.localite_id)), exercice.lieu).filter(part => part not in (none, "")).join(": ")],
+          [#(localites.at(str(exercice.localite_id)).designation, exercice.lieu).filter(part => part not in (none, "")).join(": ")],
           [#if params.affichage_pour_info and presence.convoque != 1 [_Pour information_]],
         )
       })

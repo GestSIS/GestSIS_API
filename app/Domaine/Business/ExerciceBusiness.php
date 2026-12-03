@@ -844,7 +844,11 @@ class ExerciceBusiness
         }
         foreach ($localites as $e) {
             // La localité "-" ne représente aucun lieu
-            $localitesMap[$e->id] = $e->designation === '-' ? '' : trim($e->npa . ' ' . $e->designation);
+            $designation = $e->designation === '-' ? '' : $e->designation;
+            $localitesMap[$e->id] = [
+                'complete' => trim($e->npa . ' ' . $designation),
+                'designation' => $designation,
+            ];
         }
         foreach ($categories as $e) {
             $categoriesMap[$e->id] = $e->designation;
