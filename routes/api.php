@@ -456,6 +456,8 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
     });
     Route::group(['middleware' => 'jwtTokenRole:sms.lecture'], function () {
         Route::get('sms/{exerciceComptableId}', [SmsController::class, 'index'])->name('sms.index');
+    });
+    Route::group(['middleware' => 'jwtTokenRole:exercice.lecture,sms.lecture'], function () {
         Route::apiResource('exercices.sms', ExerciceSmsController::class)->only('index');
     });
 
