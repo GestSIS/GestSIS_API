@@ -1451,12 +1451,14 @@ class ImputationBusiness
     }
 
     /**
-     * Désignation des écritures d'une intervention (présences et fiches liées).
+     * Désignation des écritures d'une intervention (présences et fiches liées) :
+     * "Localité (type), lieu". Avec la localité "-", le type est repris sans parenthèses.
      */
     private static function designationIntervention(Intervention $intervention): string
     {
         $localite = $intervention->localite->designation;
-        $localiteEtType = trim(($localite === '-' ? '' : $localite) . " ({$intervention->typeIntervention->designation})");
+        $type = $intervention->typeIntervention->designation;
+        $localiteEtType = $localite === '-' ? $type : "{$localite} ({$type})";
 
         return implode(', ', array_filter(
             [$localiteEtType, trim($intervention->lieu ?? '')],
@@ -1466,13 +1468,18 @@ class ImputationBusiness
 
     /**
      * Désignation des écritures d'un exercice (présences et fiches liées) :
-     * "Localité (lieu), désignation". La localité "-" et un lieu vide sont omis.
+     * "Localité (lieu), désignation". Avec la localité "-", le lieu est repris sans parenthèses ;
+     * un lieu vide est omis.
      */
     private static function designationExercice(Exercice $exercice): string
     {
         $localite = $exercice->localite->designation;
         $lieu = trim($exercice->lieu ?? '');
-        $localiteEtLieu = trim(($localite === '-' ? '' : $localite) . ($lieu === '' ? '' : " ({$lieu})"));
+        $localiteEtLieu = match (true) {
+            $localite === '-' => $lieu,
+            $lieu === '' => $localite,
+            default => "{$localite} ({$lieu})",
+        };
 
         return implode(', ', array_filter(
             [$localiteEtLieu, trim($exercice->designation ?? '')],

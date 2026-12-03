@@ -210,6 +210,27 @@ class TravailImputationTest extends TestCase
         }
     }
 
+    public function testDesignationExerciceLocaliteTiretRepriseLieuSansParentheses()
+    {
+        $this->exercice->update(['localite_id' => 99, 'lieu' => 'Hangar respectif', 'designation' => 'Formation générale gg']);
+        $fiche = $this->fiche(['exercice_id' => $this->exercice->id], TravauxBusiness::TRAVAIL_STATUT_VALIDE);
+
+        $this->imputerExercice();
+
+        $this->assertSame('Hangar respectif, Formation générale gg', Ecriture::where('travail_id', $fiche->id)->first()->designation);
+    }
+
+    public function testDesignationInterventionLocaliteTiretRepriseTypeSansParentheses()
+    {
+        $this->intervention->update(['localite_id' => 99, 'lieu' => 'Rue du Jura 3']);
+        $fiche = $this->fiche(['intervention_id' => $this->intervention->id], TravauxBusiness::TRAVAIL_STATUT_VALIDE);
+
+        $this->imputerIntervention();
+
+        $type = $this->intervention->fresh(['typeIntervention'])->typeIntervention->designation;
+        $this->assertSame("{$type}, Rue du Jura 3", Ecriture::where('travail_id', $fiche->id)->first()->designation);
+    }
+
     public function testDesignationExerciceSansLieuSepareLocaliteParVirgule()
     {
         $this->exercice->update(['lieu' => '', 'designation' => 'Séance Etat-major']);

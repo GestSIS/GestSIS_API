@@ -11,7 +11,10 @@ use Illuminate\Support\Facades\DB;
  *
  * - exercice : "Localité (lieu) désignation" → "Localité (lieu), désignation"
  * - intervention : "Localité (type) lieu" → "Localité (type), lieu"
- *   (la localité "-" et les parenthèses vides sont retirées : "- () Slow - UP" → "Slow - UP")
+ *   (parenthèses vides retirées ; avec la localité "-", elle est retirée et le contenu des
+ *   parenthèses est repris sans parenthèses : "- () Slow - UP" → "Slow - UP",
+ *   "- (Hangar) Formation" → "Hangar, Formation")
+ * - écriture déjà reprise sans localité : "(Hangar), Formation" → "Hangar, Formation"
  * - fiche de travail : "Type - description" → "Type, description" ("Type - -" → "Type")
  *
  * Seules les valeurs encore à l'ancien format sont modifiées : la commande peut être relancée et
@@ -24,6 +27,12 @@ class DbsEcrituresDesignations extends Command
      * (sans parenthèse imbriquée), puis la suite séparée par un espace.
      */
     private const ANCIEN_FORMAT_EVENEMENT = '/^([^,()]*?) \(([^()]*)\)(?: (.*))?$/s';
+
+    /**
+     * Désignation déjà reprise avec la localité "-", dont le contenu des parenthèses doit être
+     * repris sans parenthèses : "(lieu), suite" ou "(type)".
+     */
+    private const FORMAT_SANS_LOCALITE = '/^\(([^()]*)\)(?:, (.*))?$/s';
 
     protected $signature = 'dbs:ecritures-designations
         {--sis=* : Limiter à ces SIS}
@@ -77,17 +86,26 @@ class DbsEcrituresDesignations extends Command
 
         DB::table('ecritures')
             ->where(fn($query) => $query->whereNotNull('exercice_id')->orWhereNotNull('intervention_id'))
-            ->where('designation', 'like', '% (%')
+            ->where(fn($query) => $query->where('designation', 'like', '% (%')->orWhere('designation', 'like', '(%'))
             ->select(['id', 'designation'])
             ->chunkById(1000, function ($ecritures) use (&$modifications) {
                 foreach ($ecritures as $ecriture) {
-                    if (preg_match(self::ANCIEN_FORMAT_EVENEMENT, $ecriture->designation, $matches) !== 1) {
+                    if (preg_match(self::ANCIEN_FORMAT_EVENEMENT, $ecriture->designation, $matches) === 1) {
+                        $localite = trim($matches[1]);
+                        $parenthese = trim($matches[2]);
+                        $suite = trim($matches[3] ?? '');
+                    } elseif (preg_match(self::FORMAT_SANS_LOCALITE, $ecriture->designation, $matches) === 1) {
+                        $localite = '-';
+                        $parenthese = trim($matches[1]);
+                        $suite = trim($matches[2] ?? '');
+                    } else {
                         continue;
                     }
-                    $localite = trim($matches[1]);
-                    $parenthese = trim($matches[2]);
-                    $suite = trim($matches[3] ?? '');
-                    $tete = trim(($localite === '-' ? '' : $localite) . ($parenthese === '' ? '' : " ({$parenthese})"));
+                    $tete = match (true) {
+                        $localite === '-' => $parenthese,
+                        $parenthese === '' => $localite,
+                        default => "{$localite} ({$parenthese})",
+                    };
                     $designation = implode(', ', array_filter([$tete, $suite], fn(string $part) => $part !== ''));
 
                     if ($designation !== $ecriture->designation) {
