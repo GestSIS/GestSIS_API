@@ -1,5 +1,8 @@
 #let template(body, portrait: true, background: none) = {
-  set text(font: "DM Sans 9pt", weight: "light", number-width: "tabular")
+  set text(font: "DM Sans 9pt", weight: "light")
+  // Chiffres à largeur constante (alignement des dates/heures) ; la ponctuation et les espaces
+  // restent proportionnels car DM Sans les élargit aussi en mode tabulaire
+  show regex("\d+"): set text(number-width: "tabular")
 
   set page(
     "a4",
