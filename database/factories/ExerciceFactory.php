@@ -20,7 +20,7 @@ class ExerciceFactory extends Factory
             'designation' => $this->faker->randomElement(['Exercice section', 'Exercice Porteur', 'Séance', 'Etat-Major']),
             'date' => $this->faker->dateTimeThisYear('last day of december this year')->format('Y-m-d'),
             'heure' => $this->faker->time('H:i'),
-            'lieu' => $this->faker->address,
+            'lieu' => $this->faker->streetAddress,
             'communications' => $this->faker->realText(),
             'duree' => $this->faker->randomElement([90, 120, 180]),
             'statut' => 1,
