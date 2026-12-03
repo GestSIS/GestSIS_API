@@ -34,7 +34,7 @@
           [#formatDate(exercice.date)],
           [#formatTime(exercice.heure)#if params.affichage_duree [-#formatTime(exercice.heure, duree: exercice.duree)]],
           [#exercice.designation],
-          [#localites.at(str(exercice.localite_id)): #exercice.lieu],
+          [#(localites.at(str(exercice.localite_id)), exercice.lieu).filter(part => part not in (none, "")).join(": ")],
           [#if params.affichage_pour_info and presence.convoque != 1 [_Pour information_]],
         )
       })

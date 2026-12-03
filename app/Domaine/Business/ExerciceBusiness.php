@@ -843,7 +843,8 @@ class ExerciceBusiness
             $civilitesMap[$e->id] = $e->forme_politesse;
         }
         foreach ($localites as $e) {
-            $localitesMap[$e->id] = $e->npa . ' ' . $e->designation;
+            // La localité "-" ne représente aucun lieu
+            $localitesMap[$e->id] = $e->designation === '-' ? '' : trim($e->npa . ' ' . $e->designation);
         }
         foreach ($categories as $e) {
             $categoriesMap[$e->id] = $e->designation;
