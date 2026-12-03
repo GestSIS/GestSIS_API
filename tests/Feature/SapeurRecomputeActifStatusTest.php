@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Domaine\Business\SapeurBusiness;
+use App\Models\Groupe;
+use App\Models\GroupeSapeur;
 use App\Models\Sapeur;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
@@ -158,5 +160,45 @@ class SapeurRecomputeActifStatusTest extends TestCase
             'statut_sapeur' => SapeurBusiness::STATUT_INACTIF,
             'statut_civil' => SapeurBusiness::STATUT_ACTIF,
         ]);
+    }
+
+    public function testSapeurDevenuInactifQuitteSeulementSesGroupesRta(): void
+    {
+        $sapeur = $this->createSapeur(['statut_sapeur' => SapeurBusiness::STATUT_ACTIF]);
+        $sapeur->mutations()->create([
+            'localite_id' => $sapeur->localite_id,
+            'incorporation' => now()->subYears(2)->toDateString(),
+            'sortie' => now()->subMonth()->toDateString(),
+            'motif' => 'Démission',
+        ]);
+        $groupeRta = Groupe::factory()->create(['no' => '42']);
+        $groupeSansNumero = Groupe::factory()->create(['no' => null]);
+        $groupeNumeroVide = Groupe::factory()->create(['no' => '']);
+        foreach ([$groupeRta, $groupeSansNumero, $groupeNumeroVide] as $groupe) {
+            GroupeSapeur::create(['sapeur_id' => $sapeur->id, 'groupe_id' => $groupe->id]);
+        }
+
+        SapeurBusiness::recomputeSapeurStatuts();
+
+        $this->assertDatabaseMissing('groupe_sapeur', ['sapeur_id' => $sapeur->id, 'groupe_id' => $groupeRta->id]);
+        $this->assertDatabaseHas('groupe_sapeur', ['sapeur_id' => $sapeur->id, 'groupe_id' => $groupeSansNumero->id]);
+        $this->assertDatabaseHas('groupe_sapeur', ['sapeur_id' => $sapeur->id, 'groupe_id' => $groupeNumeroVide->id]);
+    }
+
+    public function testSapeurActifGardeSesGroupesRta(): void
+    {
+        $sapeur = $this->createSapeur(['statut_sapeur' => SapeurBusiness::STATUT_ACTIF]);
+        $sapeur->mutations()->create([
+            'localite_id' => $sapeur->localite_id,
+            'incorporation' => now()->subYear()->toDateString(),
+            'sortie' => null,
+            'motif' => 'Incorporation',
+        ]);
+        $groupeRta = Groupe::factory()->create(['no' => '42']);
+        GroupeSapeur::create(['sapeur_id' => $sapeur->id, 'groupe_id' => $groupeRta->id]);
+
+        SapeurBusiness::recomputeSapeurStatuts();
+
+        $this->assertDatabaseHas('groupe_sapeur', ['sapeur_id' => $sapeur->id, 'groupe_id' => $groupeRta->id]);
     }
 }

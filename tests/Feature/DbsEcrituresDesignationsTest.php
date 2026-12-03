@@ -166,4 +166,34 @@ class DbsEcrituresDesignationsTest extends TestCase
         $this->assertSame('Séance en lien avec un exercice 40.-, Pour EX CI', $liee->fresh()->complement);
         $this->assertSame('Séance - modifiée à la main', $manuelle->fresh()->designation);
     }
+
+    public function testRetireUneDescriptionTiretDesEcrituresDeTravaux(): void
+    {
+        $typeId = TravauxParamBusiness::ajouterType([
+            'designation' => 'Roulage véhicule',
+            'actif' => true,
+            'ecriture_categorie_id' => 1,
+            'type_unite_id' => 2,
+            'lien_exercice' => false,
+            'lien_intervention' => false,
+            'fonctions' => [['type' => 1, 'tarif' => 1.00, 'compte_id' => 1, 'fonction_id' => null]],
+        ])->id;
+        $travailId = Travail::create([
+            'designation' => '-',
+            'date' => '2096-03-01',
+            'date_demande' => '2096-03-01',
+            'quantite' => 1,
+            'justification' => '',
+            'statut' => TravauxBusiness::TRAVAIL_STATUT_IMPUTE,
+            'sapeur_id' => $this->sapeurId,
+            'auteur_id' => $this->sapeurId,
+            'travail_type_id' => $typeId,
+            'exercice_comptable_id' => $this->exerciceComptableId,
+        ])->id;
+        $ecriture = $this->ecriture(['designation' => 'Roulage véhicule - -', 'travail_id' => $travailId]);
+
+        $this->lancer();
+
+        $this->assertSame('Roulage véhicule', $ecriture->fresh()->designation);
+    }
 }

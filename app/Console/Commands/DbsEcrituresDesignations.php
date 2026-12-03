@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  * - exercice : "Localité (lieu) désignation" → "Localité (lieu), désignation"
  * - intervention : "Localité (type) lieu" → "Localité (type), lieu"
  *   (la localité "-" et les parenthèses vides sont retirées : "- () Slow - UP" → "Slow - UP")
- * - fiche de travail : "Type - description" → "Type, description"
+ * - fiche de travail : "Type - description" → "Type, description" ("Type - -" → "Type")
  *
  * Seules les valeurs encore à l'ancien format sont modifiées : la commande peut être relancée et
  * une désignation saisie à la main n'est pas touchée.
@@ -109,7 +109,7 @@ class DbsEcrituresDesignations extends Command
         foreach (['designation', 'complement'] as $colonne) {
             $lignes = DB::select("
                 SELECT ecritures.id, ecritures.{$colonne} AS avant,
-                    CONCAT_WS(', ', NULLIF(TRIM(travail_types.designation), ''), NULLIF(TRIM(travaux.designation), '')) AS apres
+                    CONCAT_WS(', ', NULLIF(TRIM(travail_types.designation), ''), NULLIF(NULLIF(TRIM(travaux.designation), ''), '-')) AS apres
                 FROM ecritures
                 JOIN travaux ON travaux.id = ecritures.travail_id
                 JOIN travail_types ON travail_types.id = travaux.travail_type_id

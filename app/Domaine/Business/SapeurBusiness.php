@@ -18,6 +18,7 @@ use App\Models\Fonction;
 use App\Models\ExerciceSapeur;
 use App\Models\FonctionSapeur;
 use App\Models\GradeSapeur;
+use App\Models\Groupe;
 use App\Models\GroupeSapeur;
 use App\Models\IcsToken;
 use App\Models\Intervention;
@@ -147,6 +148,13 @@ class SapeurBusiness
         $sapeur->fill(self::statuts($mutations));
         $sapeur->annee_incorporation = self::anneeIncorporation($mutations);
         $sapeur->save();
+
+        // Sapeur inactif : retiré des groupes d'alarme RTA (groupes avec un numéro)
+        if ($sapeur->statut_sapeur === self::STATUT_INACTIF) {
+            GroupeSapeur::where('sapeur_id', $sapeur->id)
+                ->whereIn('groupe_id', Groupe::whereNotNull('no')->where('no', '!=', '')->select('id'))
+                ->delete();
+        }
     }
 
     public static function recomputeSapeurFonctionPrincipale()

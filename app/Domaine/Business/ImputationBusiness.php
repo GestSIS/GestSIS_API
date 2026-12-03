@@ -1420,9 +1420,10 @@ class ImputationBusiness
                 throw new ArrayException([], "Type de travail introuvable pour le travail ID {$travail->id}");
             }
 
+            // Une description "-" équivaut à une description vide
             $nature = implode(', ', array_filter(
                 [trim($type->designation ?? ''), trim($travail->designation ?? '')],
-                fn(string $part) => $part !== ''
+                fn(string $part) => $part !== '' && $part !== '-'
             ));
             foreach ($type->fonctions as $fonction) {
                 $ecritures[] = [

@@ -221,42 +221,6 @@ class TravailImputationTest extends TestCase
         $this->assertSame("{$localite}, Séance Etat-major", Ecriture::where('travail_id', $fiche->id)->first()->designation);
     }
 
-    public function testMigrationNettoieDesignationsDejaGenerees()
-    {
-        $designations = [
-            'Courchapoix () Séance Etat-major' => 'Courchapoix, Séance Etat-major',
-            'Courchapoix (Hangar) Séance Etat-major' => 'Courchapoix (Hangar), Séance Etat-major',
-            '- () Slow - UP' => 'Slow - UP',
-            'La Chaux-des-Breuleux (Feu de cheminée) Rue du Jura 3' => 'La Chaux-des-Breuleux (Feu de cheminée), Rue du Jura 3',
-            'Courroux (Feu de cheminée) ' => 'Courroux (Feu de cheminée)',
-            'Désignation saisie à la main' => 'Désignation saisie à la main',
-        ];
-        $ids = [];
-        foreach (array_keys($designations) as $designation) {
-            $ids[$designation] = Ecriture::create([
-                'designation' => $designation,
-                'total' => 0,
-                'tarif' => 0,
-                'quantite' => 1,
-                'type_unite_id' => 2,
-                'sapeur_id' => $this->sapeurId,
-                'compte_id' => 1,
-                'exercice_comptable_id' => $this->exerciceComptableId,
-                'exercice_id' => $this->exercice->id,
-                'ecriture_categorie_id' => 1,
-                'date' => '2096-01-01',
-                'heure' => '00:00:00',
-                'module' => ImputationBusiness::ECRITURE_MODULE_EXERCICE,
-            ])->id;
-        }
-
-        (require database_path('migrations/2026_12_03_100000_nettoyer_designation_ecritures_evenements.php'))->up();
-
-        foreach ($designations as $avant => $apres) {
-            $this->assertSame($apres, Ecriture::find($ids[$avant])->designation, $avant);
-        }
-    }
-
     public function testFicheLieeInterventionReprendLaDesignationDeLIntervention()
     {
         $fiche = $this->fiche(['intervention_id' => $this->intervention->id], TravauxBusiness::TRAVAIL_STATUT_VALIDE);
@@ -267,24 +231,6 @@ class TravailImputationTest extends TestCase
         $ecriture = Ecriture::where('travail_id', $fiche->id)->first();
         $this->assertSame($designationIntervention, $ecriture->designation);
         $this->assertSame('Rédition, Nettoyage tuyaux', $ecriture->complement);
-    }
-
-    public function testMigrationRemplaceTiretParVirguleDansEcrituresTravaux()
-    {
-        $libre = $this->fiche([], TravauxBusiness::TRAVAIL_STATUT_VALIDE);
-        $liee = $this->fiche(['exercice_id' => $this->exercice->id], TravauxBusiness::TRAVAIL_STATUT_VALIDE);
-        ImputationBusiness::imputerTravaux([$libre->id]);
-        $this->imputerExercice();
-        Ecriture::where('travail_id', $libre->id)->update(['designation' => 'Rédition - Nettoyage tuyaux']);
-        Ecriture::where('travail_id', $liee->id)->update(['complement' => 'Rédition - Nettoyage tuyaux']);
-        $manuelle = Ecriture::where('travail_id', $libre->id)->first();
-        $manuelle->update(['designation' => 'Rédition - modifiée à la main']);
-
-        (require database_path('migrations/2026_12_03_110000_virgule_designation_ecritures_travaux.php'))->up();
-
-        $this->assertSame('Rédition - modifiée à la main', $manuelle->fresh()->designation);
-        $this->assertSame(['Rédition, Nettoyage tuyaux'], Ecriture::where('travail_id', $libre->id)->whereKeyNot($manuelle->id)->pluck('designation')->all());
-        $this->assertSame(['Rédition, Nettoyage tuyaux'], Ecriture::where('travail_id', $liee->id)->pluck('complement')->unique()->values()->all());
     }
 
     public function testFicheLibreGardeSaDesignationSansComplement()
