@@ -2,14 +2,18 @@
 
 namespace Tests\Feature;
 
+use App\Models\ControleMedical;
+use App\Models\ControleMedicalType;
 use App\Models\Fonction;
 use App\Models\FonctionSapeur;
 use App\Models\Grade;
 use App\Models\GradeSapeur;
+use App\Models\Medecin;
 use App\Models\Sapeur;
 use App\Support\Sis;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -87,5 +91,61 @@ class CloneSapeurTest extends TestCase
 
         $this->assertNull($clone->fonction_id);
         $this->assertNull($clone->grade_id);
+    }
+
+    private function controleMedical(Sapeur $sapeur): ControleMedical
+    {
+        $type = ControleMedicalType::create([
+            'designation' => 'Contrôle APR',
+            'remarque' => '',
+            'duree_validite' => 3,
+            'expirable' => true,
+            'tri' => 1,
+        ]);
+        $controle = ControleMedical::factory()->create([
+            'sapeur_id' => $sapeur->id,
+            'medecin_id' => Medecin::factory()->create()->id,
+            'controle_medical_type_id' => $type->id,
+        ]);
+        Storage::put('documents/' . self::SIS . '/controles_medicaux/source.pdf', 'pdf');
+        $controle->path = 'documents/' . self::SIS . '/controles_medicaux/source.pdf';
+        $controle->filename = 'certificat.pdf';
+        $controle->save();
+
+        return $controle;
+    }
+
+    public function testCloneCopiesMedicalControlsWithTheirJustificatif(): void
+    {
+        Storage::fake();
+        $sapeur = Sapeur::factory()->create();
+        $controle = $this->controleMedical($sapeur);
+
+        $clone = $this->cloner($sapeur);
+
+        $cloneControle = ControleMedical::where('sapeur_id', $clone->id)->sole();
+        $this->assertSame($controle->medecin_id, $cloneControle->medecin_id);
+        $this->assertSame($controle->controle_medical_type_id, $cloneControle->controle_medical_type_id);
+        $this->assertSame('certificat.pdf', $cloneControle->filename);
+        $this->assertNotSame($controle->path, $cloneControle->path);
+        Storage::assertExists($cloneControle->path);
+    }
+
+    public function testDryRunSavesNothing(): void
+    {
+        Storage::fake();
+        $sapeur = Sapeur::factory()->create();
+        $this->controleMedical($sapeur);
+        $sapeurCount = Sapeur::count();
+
+        $this->artisan('sapeur:clone', [
+            'sapeur_id' => $sapeur->id,
+            'source_sis' => self::SIS,
+            'target_sis' => self::SIS,
+            '--dry-run' => true,
+        ])->expectsOutputToContain('1 contrôles médicaux clonés')->assertExitCode(0);
+
+        $this->assertSame($sapeurCount, Sapeur::count());
+        $this->assertCount(1, Storage::allFiles('documents/' . self::SIS . '/controles_medicaux'));
     }
 }
