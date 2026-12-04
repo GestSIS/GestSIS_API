@@ -17,6 +17,7 @@ use App\Models\ExerciceCategorie;
 use App\Models\ExerciceSapeur;
 use App\Models\Fonction;
 use App\Models\Localite;
+use App\Models\Mutation;
 use App\Models\Sapeur;
 use App\Models\Sms;
 use App\Models\Travail;
@@ -715,13 +716,15 @@ class ExerciceBusiness
     public static function removeSapeurs($exerciceId, $ids)
     {
         // Check pas déjà imputé
-        $statut = Exercice::findOrFail($exerciceId)->statut;
+        $exercice = Exercice::findOrFail($exerciceId);
+        $statut = $exercice->statut;
         if ($statut == self::EXERCICE_STATUT_ANNULE || $statut > self::EXERCICE_STATUT_VALIDE) {
             throw new ArrayException([], 'Impossible de modifier un exercice déjà imputé');
         }
 
         // FIXME: Supprimer excuse si existante
 
+        self::cancelSmsOfDepartedSapeurs($exercice, $ids);
         ExerciceSapeur::where('exercice_id', $exerciceId)
             ->whereIn('sapeur_id', $ids)
             ->delete();
@@ -729,8 +732,36 @@ class ExerciceBusiness
         return self::updateStatut($exerciceId);
     }
 
+    /**
+     * Annule les SMS planifiés de l'exercice pour les sapeurs sortis avant sa date :
+     * une mutation terminée avant l'exercice et aucune mutation en cours à cette date.
+     *
+     * @param array<int, int> $sapeurIds
+     */
+    private static function cancelSmsOfDepartedSapeurs(Exercice $exercice, array $sapeurIds): void
+    {
+        $date = Carbon::parse($exercice->date)->toDateString();
+        $activeSapeurIds = Mutation::whereIn('sapeur_id', $sapeurIds)
+            ->where('incorporation', '<=', $date)
+            ->where(fn($query) => $query->whereNull('sortie')->orWhere('sortie', '>=', $date))
+            ->pluck('sapeur_id');
+        $departedSapeurIds = Mutation::whereIn('sapeur_id', $sapeurIds)
+            ->where('sortie', '<', $date)
+            ->whereNotIn('sapeur_id', $activeSapeurIds)
+            ->distinct()
+            ->pluck('sapeur_id')
+            ->all();
+
+        if ($departedSapeurIds !== []) {
+            AspsmsBusiness::cancelPendingForSapeurs($exercice->id, $departedSapeurIds);
+        }
+    }
+
     public static function supprimerConvocations($sapeurId, $exercicesIds)
     {
+        foreach (Exercice::whereIn('id', $exercicesIds)->get() as $exercice) {
+            self::cancelSmsOfDepartedSapeurs($exercice, [$sapeurId]);
+        }
         ExerciceSapeur::where('sapeur_id', $sapeurId)
             ->whereIn('exercice_id', $exercicesIds)
             ->delete();

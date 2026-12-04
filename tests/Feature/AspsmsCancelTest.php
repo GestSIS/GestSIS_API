@@ -157,6 +157,40 @@ class AspsmsCancelTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function testCancelOnlyGivenRecipients(): void
+    {
+        $this->createParams();
+        $sms = $this->createSms([['1-REF-A'], ['1-REF-B']]);
+        [$recipientA, $recipientB] = $sms->smsNumeros()->orderBy('id')->get()->all();
+        $this->travelTo('2026-12-04 11:00:00');
+        Http::preventStrayRequests();
+        Http::fake([self::CANCEL_URL => Http::response('1')]);
+
+        $response = $this->json('POST', "/api/v2/aspsms/{$sms->id}/cancel", ['numero_ids' => [$recipientA->id]], ['Sis-Key' => 1]);
+
+        $response->assertOk();
+        $this->assertNotNull($recipientA->fresh()->date_annulation);
+        $this->assertNull($recipientB->fresh()->date_annulation);
+        Http::assertSent(fn(Request $request) => $request->data() === ['1-REF-A']);
+    }
+
+    public function testCancelIgnoresRecipientsOfAnotherSms(): void
+    {
+        $this->createParams();
+        $sms = $this->createSms([['1-REF-A']]);
+        $otherSms = $this->createSms([['1-REF-B']]);
+        $otherRecipient = $otherSms->smsNumeros()->first();
+        $this->travelTo('2026-12-04 11:00:00');
+        Http::preventStrayRequests();
+
+        $response = $this->json('POST', "/api/v2/aspsms/{$sms->id}/cancel", ['numero_ids' => [$otherRecipient->id]], ['Sis-Key' => 1]);
+
+        $response->assertUnprocessable();
+        Http::assertNothingSent();
+        $this->assertNull($otherRecipient->fresh()->date_annulation);
+        $this->assertNull($sms->smsNumeros()->first()->date_annulation);
+    }
+
     public function testCancelReturnsNotFoundForUnknownSms(): void
     {
         $response = $this->json('POST', '/api/v2/aspsms/999999999/cancel', [], ['Sis-Key' => 1]);

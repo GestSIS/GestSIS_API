@@ -23,6 +23,11 @@ class SmsNumero extends Model
         ];
     }
 
+    public function sms()
+    {
+        return $this->belongsTo(Sms::class);
+    }
+
     public function sapeur()
     {
         return $this->belongsTo(Sapeur::class);

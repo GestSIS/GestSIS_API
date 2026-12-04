@@ -11,8 +11,10 @@ use Carbon\Carbon;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class AspsmsBusiness
@@ -84,9 +86,12 @@ class AspsmsBusiness
     }
 
     /**
-     * Annule chez ASPSMS tous les destinataires d'un SMS pas encore parti et pas encore annulés.
+     * Annule chez ASPSMS les destinataires d'un SMS pas encore parti et pas encore annulés :
+     * tous, ou seulement ceux de $numeroIds.
+     *
+     * @param array<int, int>|null $numeroIds
      */
-    public static function cancel($smsId)
+    public static function cancel(int $smsId, ?array $numeroIds = null): Sms
     {
         $sms = Sms::with('smsNumeros')->findOrFail($smsId);
 
@@ -97,6 +102,9 @@ class AspsmsBusiness
 
         // Les SMS envoyés avant la WebAPI n'ont pas d'identifiant ASPSMS
         $smsNumeros = $sms->smsNumeros->whereNotNull('transaction_reference');
+        if ($numeroIds !== null) {
+            $smsNumeros = $smsNumeros->whereIn('id', $numeroIds);
+        }
         if ($smsNumeros->isEmpty()) {
             throw new InvalidActionException([], 'Ce SMS ne peut pas être annulé');
         }
@@ -104,6 +112,43 @@ class AspsmsBusiness
         if ($smsNumeros->isEmpty()) {
             throw new InvalidActionException([], 'SMS déjà annulé');
         }
+
+        if (self::cancelRecipients($smsNumeros) === 0) {
+            throw new InvalidActionException([], 'SMS déjà envoyé, annulation impossible');
+        }
+
+        return $sms->load('smsNumeros.sapeur');
+    }
+
+    /**
+     * Annule les destinataires en attente des SMS d'un exercice adressés à ces sapeurs.
+     * Aucun appel à ASPSMS s'il n'y a rien à annuler ; un SMS parti entre-temps n'est pas une erreur.
+     *
+     * @param array<int, int> $sapeurIds
+     */
+    public static function cancelPendingForSapeurs(int $exerciceId, array $sapeurIds): void
+    {
+        // date_envoie contient l'heure de Zurich telle que saisie
+        $smsNumeros = SmsNumero::whereIn('sapeur_id', $sapeurIds)
+            ->whereNotNull('transaction_reference')
+            ->whereNull('date_annulation')
+            ->whereHas('sms', fn($query) => $query
+                ->where('exercice_id', $exerciceId)
+                ->where('date_envoie', '>', Carbon::now('Europe/Zurich')->toDateTimeString()))
+            ->get();
+
+        if ($smsNumeros->isNotEmpty()) {
+            self::cancelRecipients($smsNumeros);
+        }
+    }
+
+    /**
+     * Désactive ces destinataires chez ASPSMS et les marque annulés.
+     *
+     * @return int nombre de SMS annulés par ASPSMS (0 s'ils sont déjà partis)
+     */
+    public static function cancelRecipients(Collection $smsNumeros): int
+    {
         $references = $smsNumeros->pluck('transaction_reference')->values()->all();
 
         try {
@@ -123,22 +168,28 @@ class AspsmsBusiness
                 'Password' => $password,
             ])->post(self::WEBAPI_URL . 'ASPSMSDeactivatePendingSMSWithTransactionReferenceNumber', $references);
         } catch (ConnectionException $e) {
-            throw new ArrayException([], "Erreur lors de la connexion ASPSMS veuillez contacter votre administrateur system");
+            throw new ArrayException([], "Erreur lors de la connexion ASPSMS veuillez contacter votre administrateur system", previous: $e);
         }
 
         // En cas de succès, la WebAPI renvoie uniquement le nombre de SMS annulés, sinon un ErrorCode
         $deactivatedCount = trim($response->body());
         if (!ctype_digit($deactivatedCount)) {
+            // TODO: phase de test, à retirer une fois l'annulation validée
+            Log::error('Annulation ASPSMS refusée', [
+                'sms_ids' => $smsNumeros->pluck('sms_id')->unique()->values()->all(),
+                'references' => $references,
+                'status' => $response->status(),
+                'body' => $response->body(),
+            ]);
             self::assertSuccess($response);
             throw new ArrayException([], "Erreur ASPSMS veuillez contacter votre administrateur system");
         }
-        if ((int) $deactivatedCount === 0) {
-            throw new InvalidActionException([], 'SMS déjà envoyé, annulation impossible');
+
+        if ((int) $deactivatedCount > 0) {
+            SmsNumero::whereIn('id', $smsNumeros->pluck('id'))->update(['date_annulation' => Carbon::now()]);
         }
 
-        SmsNumero::whereIn('id', $smsNumeros->pluck('id'))->update(['date_annulation' => Carbon::now()]);
-
-        return $sms->load('smsNumeros');
+        return (int) $deactivatedCount;
     }
 
     public static function getParams()
