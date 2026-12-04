@@ -65,6 +65,6 @@ class ExcuseController extends Controller
         $hasValidationPermission = in_array('exercice.validation', $perms);
         $presence = ExerciceBusiness::removeExcuse($sapeurId, $exerciceId, $hasValidationPermission);
 
-        return response()->json(null, 204);
+        return response()->json(['data' => $presence]);
     }
 }

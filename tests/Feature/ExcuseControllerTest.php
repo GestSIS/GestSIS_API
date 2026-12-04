@@ -41,6 +41,10 @@ class ExcuseControllerTest extends TestCase
 
         $response = $this->json('DELETE', '/api/v2/exercices/' . $exerciceId . '/excuses/1');
 
-        $response->assertStatus(204);
+        // La présence mise à jour permet à l'APP de rafraîchir ses listes
+        $response->assertOk()
+            ->assertJsonPath('data.exercice_id', $exerciceId)
+            ->assertJsonPath('data.sapeur_id', 1)
+            ->assertJsonPath('data.excuse_type_id', null);
     }
 }
