@@ -153,6 +153,7 @@ class ConvocationsController extends Controller
     public function destroy(Request $request, int $exerciceId)
     {
         $data = $request->validate([
+            'sapeurs' => 'required|array',
             'sapeurs.*' => 'integer'
         ]);
 
