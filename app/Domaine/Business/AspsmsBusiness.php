@@ -90,6 +90,11 @@ class AspsmsBusiness
     {
         $sms = Sms::with('smsNumeros')->findOrFail($smsId);
 
+        // date_envoie contient l'heure de Zurich telle que saisie, l'application tournant en UTC
+        if (Carbon::parse($sms->date_envoie->toDateTimeString(), 'Europe/Zurich')->isPast()) {
+            throw new InvalidActionException([], 'SMS déjà envoyé, annulation impossible');
+        }
+
         // Les SMS envoyés avant la WebAPI n'ont pas d'identifiant ASPSMS
         $smsNumeros = $sms->smsNumeros->whereNotNull('transaction_reference');
         if ($smsNumeros->isEmpty()) {

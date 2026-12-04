@@ -88,10 +88,26 @@ class AspsmsCancelTest extends TestCase
         Http::assertSent(fn(Request $request) => $request->data() === ['1-REF-B']);
     }
 
+    public function testCancelRejectsSmsWhoseScheduledTimeHasPassedWithoutCallingAspsms(): void
+    {
+        $this->createParams();
+        $sms = $this->createSms([['1-REF-A']]);
+        // 17:45 UTC = 18:45 à Zurich, après l'envoi programmé à 18:30 (heure de Zurich)
+        $this->travelTo('2026-12-10 17:45:00');
+        Http::preventStrayRequests();
+
+        $response = $this->json('POST', "/api/v2/aspsms/{$sms->id}/cancel", [], ['Sis-Key' => 1]);
+
+        $response->assertUnprocessable()->assertJsonPath('message', 'SMS déjà envoyé, annulation impossible');
+        $this->assertNull($sms->smsNumeros()->first()->date_annulation);
+        Http::assertNothingSent();
+    }
+
     public function testCancelRejectsSmsAlreadySent(): void
     {
         $this->createParams();
         $sms = $this->createSms([['1-REF-A']]);
+        $this->travelTo('2026-12-04 11:00:00');
         Http::preventStrayRequests();
         Http::fake([self::CANCEL_URL => Http::response('0')]);
 
@@ -105,6 +121,7 @@ class AspsmsCancelTest extends TestCase
     {
         $this->createParams();
         $sms = $this->createSms([['1-REF-A']]);
+        $this->travelTo('2026-12-04 11:00:00');
         Http::preventStrayRequests();
         Http::fake([self::CANCEL_URL => Http::response(['ErrorCode' => 3, 'ErrorDescription' => 'Authorization failed'])]);
 
@@ -118,6 +135,7 @@ class AspsmsCancelTest extends TestCase
     {
         $this->createParams();
         $sms = $this->createSms([[null]]);
+        $this->travelTo('2026-12-04 11:00:00');
         Http::preventStrayRequests();
 
         $response = $this->json('POST', "/api/v2/aspsms/{$sms->id}/cancel", [], ['Sis-Key' => 1]);
@@ -130,6 +148,7 @@ class AspsmsCancelTest extends TestCase
     {
         $this->createParams();
         $sms = $this->createSms([['1-REF-A', '2026-12-04 11:00:00']]);
+        $this->travelTo('2026-12-04 11:00:00');
         Http::preventStrayRequests();
 
         $response = $this->json('POST', "/api/v2/aspsms/{$sms->id}/cancel", [], ['Sis-Key' => 1]);
