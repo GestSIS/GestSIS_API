@@ -25,7 +25,11 @@ class AspsmsParamTest extends TestCase
     public function testIndexReturnsCredit(): void
     {
         $this->createParams();
-        Http::fake(['json.aspsms.com/*' => Http::response(['StatusCode' => '1', 'Credits' => '42'])]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'webapi.aspsms.com/CheckUserCredentials*' => Http::response(['ErrorCode' => 1, 'ErrorDescription' => 'Ok']),
+            'webapi.aspsms.com/ASPSMSCredits*' => Http::response('42'),
+        ]);
 
         $response = $this->json('GET', '/api/v2/aspsms/param');
 
@@ -39,7 +43,8 @@ class AspsmsParamTest extends TestCase
     public function testIndexReturnsParamsWhenCreditCheckFails(): void
     {
         $this->createParams();
-        Http::fake(['json.aspsms.com/*' => Http::response(['StatusCode' => '3'])]);
+        Http::preventStrayRequests();
+        Http::fake(['webapi.aspsms.com/CheckUserCredentials*' => Http::response(['ErrorCode' => 3, 'ErrorDescription' => 'Authorization failed'])]);
 
         $response = $this->json('GET', '/api/v2/aspsms/param');
 
@@ -51,7 +56,8 @@ class AspsmsParamTest extends TestCase
 
     public function testStoreRejectsInvalidAccount(): void
     {
-        Http::fake(['json.aspsms.com/*' => Http::response(['StatusCode' => '3'])]);
+        Http::preventStrayRequests();
+        Http::fake(['webapi.aspsms.com/CheckUserCredentials*' => Http::response(['ErrorCode' => 3, 'ErrorDescription' => 'Authorization failed'])]);
 
         $response = $this->json('POST', '/api/v2/aspsms/param', [
             'username' => 'compte',

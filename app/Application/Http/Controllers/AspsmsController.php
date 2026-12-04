@@ -25,7 +25,8 @@ class AspsmsController extends Controller
             'exerciceId' => 'nullable|integer',
         ]);
 
-        $params = AspsmsBusiness::send($data);
+        $sisKey = $request->header('Sis-Key');
+        $params = AspsmsBusiness::send($data, $sisKey);
 
         return response()->json(['data' => $params]);
     }

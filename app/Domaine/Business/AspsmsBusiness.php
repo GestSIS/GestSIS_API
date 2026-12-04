@@ -10,11 +10,15 @@ use App\Models\SmsNumero;
 use Carbon\Carbon;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class AspsmsBusiness
 {
+    private const WEBAPI_URL = 'https://webapi.aspsms.com/';
+
     public static function updateParams($data)
     {
         // Check validity of the account
@@ -33,7 +37,7 @@ class AspsmsBusiness
         return $params;
     }
 
-    public static function send($data)
+    public static function send($data, $sisKey)
     {
         // TODO: A corriger, sans conversion en ascii, apostrophes manquantes
         $message = iconv('UTF-8', 'ASCII//TRANSLIT', $data['message']);
@@ -44,8 +48,6 @@ class AspsmsBusiness
             $date = Carbon::parse($date, "Europe/Zurich")->toIso8601String();
         }
 
-        $contacts = $data['contacts'];
-        $numeros = collect($contacts)->pluck('numero')->toArray();
         try {
             $params = AspsmsParam::first();
             if (!$params) {
@@ -54,23 +56,26 @@ class AspsmsBusiness
             $username = Crypt::decryptString($params->username);
             $password = Crypt::decryptString($params->password);
 
-            $response = self::sendTextSMS($username, $password, $message, $origin, $differe, $date, $numeros);
+            // Préfixé par la clé du SIS pour rester unique sur un compte ASPSMS partagé
+            $smsNumeros = collect($data['contacts'])->map(fn($contact) => [
+                'numero' => $contact['numero'],
+                'sapeur_id' => $contact['sapeurId'] ?? null,
+                'transaction_reference' => $sisKey . '-' . Str::ulid(),
+            ])->toArray();
 
-            $sms = new Sms();
+            $response = self::sendTextSMS($username, $password, $message, $origin, $differe, $date, array_map(fn($smsNumero) => [
+                'PhoneNumber' => $smsNumero['numero'],
+                'TransactionReferenceNumber' => $smsNumero['transaction_reference'],
+            ], $smsNumeros));
+
             $now = Carbon::now();
-            $sms->fill([
+            $sms = Sms::create([
                 'message' => $message,
                 'date_envoie' => $differe ? Carbon::parse($date, "Europe/Zurich") : $now,
                 'date_programme' => $now,
                 'exercice_id' => $data['exerciceId'] ?? null,
             ]);
-            $sms->save();
-
-            SmsNumero::insert(collect($contacts)->map(fn($contact) => [
-                'sms_id' => $sms->id,
-                'numero' => $contact['numero'],
-                'sapeur_id' => $contact['sapeurId'] ?? null,
-            ])->toArray());
+            SmsNumero::insert(array_map(fn($smsNumero) => [...$smsNumero, 'sms_id' => $sms->id], $smsNumeros));
 
             return $response;
         } catch (DecryptException $e) {
@@ -125,73 +130,66 @@ class AspsmsBusiness
     private static function checkCredit($username, $password)
     {
         try {
-            // $response = Http::post('https://json.aspsms.com/ListAllStatusCodes');
-            $response = Http::withHeaders([
-                'Content-Type' => 'application/json',
-            ])->post('https://json.aspsms.com/checkCredits', [
-                        'UserName' => $username,
-                        'Password' => $password,
-                    ]);
+            $credentials = ['Userkey' => $username, 'Password' => $password];
 
-            if ($response->successful()) {
-                switch ($response['StatusCode']) {
-                    case "1":
-                        // Valid response
-                        return $response['Credits'];
-                    case "2":
-                    // Connect failed
-                    case "3":
-                        // Authorization failed
-                        throw new ArrayException([], "Informations de connexion invalides");
-                    case "5":
-                        throw new ArrayException([], "Crédit insuffisant");
-                    default:
-                        throw new ArrayException(['StatusCode' => $response['StatusCode']], "Erreur ASPSMS veuillez contacter votre administrateur system");
-                }
+            // ASPSMSCredits renvoie 0 pour un compte invalide : les identifiants sont donc vérifiés avant
+            self::assertSuccess(Http::get(self::WEBAPI_URL . 'CheckUserCredentials', $credentials));
+
+            $response = Http::get(self::WEBAPI_URL . 'ASPSMSCredits', $credentials);
+            if (!$response->successful()) {
+                throw new ArrayException([], "Erreur ASPSMS veuillez contacter votre administrateur system");
             }
+
+            return trim($response->body());
         } catch (ConnectionException $e) {
-            // throw $e;
             return '?';
         }
-        return 0;
     }
 
-    private static function sendTextSMS($username, $password, $message, $origin, $differe, $date, $numeros)
+    /**
+     * @param array<int, array{PhoneNumber: string, TransactionReferenceNumber: string}> $recipients
+     */
+    private static function sendTextSMS($username, $password, $message, $origin, $differe, $date, $recipients)
     {
         try {
-            $response = Http::post('https://json.aspsms.com/SendTextSMS', [
-                'UserName' => $username,
+            $response = Http::withQueryParameters([
+                'Userkey' => $username,
                 'Password' => $password,
+            ])->post(self::WEBAPI_URL . 'ASPSMSSendSMS', [
+                'Operation' => 'SendTextSMS',
                 'Originator' => $origin,
-                'Recipients' => $numeros,
-                'MessageText' => $message,
+                'Recipients' => $recipients,
+                'MessageData' => $message,
                 'DeferredDeliveryTime' => $differe ? $date : null,
                 'FlashingSMS' => false,
-                'URLBufferedMessageNotification' => null,
-                'URLDeliveryNotification' => null,
-                'URLNonDeliveryNotification' => null,
-                'AffiliateID' => null,
             ]);
 
-            if ($response->successful()) {
-                switch ($response['StatusCode']) {
-                    case "1":
-                        // Valid response
-                        return $response;
-                    case "2":
-                    // Connect failed
-                    case "3":
-                        // Authorization failed
-                        throw new ArrayException([], "Informations de connexion invalides");
-                    case "5":
-                    // Credit insuffisant
-                    default:
-                        throw new ArrayException(['StatusCode' => $response['StatusCode']], "Erreur ASPSMS veuillez contacter votre administrateur system");
-                }
-            }
+            self::assertSuccess($response);
+
+            return $response;
         } catch (ConnectionException $e) {
             throw new ArrayException([], "Erreur lors de la connexion ASPSMS veuillez contacter votre administrateur system");
         }
-        return 'OK';
+    }
+
+    /**
+     * La WebAPI signale les erreurs par un ErrorCode dans le corps, même avec un statut HTTP 200.
+     */
+    private static function assertSuccess(Response $response): void
+    {
+        $errorCode = $response->json('ErrorCode');
+        switch ($errorCode) {
+            case 1:
+                return;
+            case 2:
+            // Connect failed
+            case 3:
+                // Authorization failed
+                throw new ArrayException([], "Informations de connexion invalides");
+            case 5:
+                throw new ArrayException([], "Crédit insuffisant");
+            default:
+                throw new ArrayException(['ErrorCode' => $errorCode], "Erreur ASPSMS veuillez contacter votre administrateur system");
+        }
     }
 }

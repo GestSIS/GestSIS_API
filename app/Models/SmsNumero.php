@@ -9,6 +9,7 @@ class SmsNumero extends Model
 
     protected $fillable = [
         'numero',
+        'transaction_reference',
         'sapeur_id',
         'sms_id'
     ];
