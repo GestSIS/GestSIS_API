@@ -10,12 +10,14 @@ class SmsNumero extends Model
     protected $fillable = [
         'numero',
         'transaction_reference',
+        'date_annulation',
         'sapeur_id',
         'sms_id'
     ];
     protected function casts(): array
     {
         return [
+            'date_annulation' => 'datetime',
             'sapeur_id' => 'integer',
             'sms_id' => 'integer'
         ];

@@ -30,4 +30,11 @@ class AspsmsController extends Controller
 
         return response()->json(['data' => $params]);
     }
+
+    public function cancel($smsId)
+    {
+        $sms = AspsmsBusiness::cancel($smsId);
+
+        return response()->json(['data' => $sms]);
+    }
 }

@@ -446,6 +446,7 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
     Route::group(['middleware' => 'jwtTokenRole:sms.envoie'], function () {
         Route::get('sapeurs-telephones', [SapeurController::class, 'sapeursTelephones'])->name('sapeurs-telephones');
         Route::post('aspsms/send', [AspsmsController::class, 'send'])->name('aspsms-send');
+        Route::post('aspsms/{smsId}/cancel', [AspsmsController::class, 'cancel'])->name('aspsms-cancel');
         Route::get('aspsms/credit', [AspsmsController::class, 'credit'])->name('credit');
     });
     Route::group(['middleware' => 'jwtTokenRole:sms.config'], function () {

@@ -33,6 +33,11 @@ class RoutePermissionsTest extends TestCase
         $this->assertContains('jwtTokenRole:exercice.modification', $this->middlewaresPour('POST', '/api/v2/convocation-param'));
     }
 
+    public function testAnnulerUnSmsExigeSmsEnvoie(): void
+    {
+        $this->assertContains('jwtTokenRole:sms.envoie', $this->middlewaresPour('POST', '/api/v2/aspsms/1/cancel'));
+    }
+
     public function testLaListeDesSapeursEstOuverteALInventaire(): void
     {
         // L'écran d'inventaire affiche qui l'a démarré, validé et qui a traité les écarts.
