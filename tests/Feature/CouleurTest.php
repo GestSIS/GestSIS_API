@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Couleur;
 use App\Models\Emplacement;
+use App\Models\MaterielCategorie;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
@@ -57,6 +58,32 @@ class CouleurTest extends TestCase
 
         $response->assertStatus(204);
         $this->assertDatabaseMissing('couleurs', ['id' => $couleur->id]);
+    }
+
+    public function testDestroyReturnsErrorWhenUsedByCategorie(): void
+    {
+        $couleur = Couleur::factory()->create();
+        MaterielCategorie::factory()->create(['couleur_id' => $couleur->id]);
+
+        $response = $this->json('DELETE', "/api/v2/couleurs/{$couleur->id}");
+
+        $response->assertStatus(422)->assertJson([
+            'message' => 'Impossible de supprimer cette couleur, celle-ci est utilisée par une catégorie de matériel.',
+        ]);
+        $this->assertDatabaseHas('couleurs', ['id' => $couleur->id]);
+    }
+
+    public function testDestroyReturnsErrorWhenUsedByEmplacement(): void
+    {
+        $couleur = Couleur::factory()->create();
+        Emplacement::factory()->create(['couleur_id' => $couleur->id]);
+
+        $response = $this->json('DELETE', "/api/v2/couleurs/{$couleur->id}");
+
+        $response->assertStatus(422)->assertJson([
+            'message' => 'Impossible de supprimer cette couleur, celle-ci est utilisée par un emplacement.',
+        ]);
+        $this->assertDatabaseHas('couleurs', ['id' => $couleur->id]);
     }
 
     public function testDesactiverCouleurUtiliseeEstAccepte(): void
