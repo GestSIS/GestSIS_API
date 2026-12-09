@@ -377,4 +377,122 @@ class InterventionTest extends TestCase
             'debut' => "$year-06-15 10:00:00",
         ]);
     }
+
+    /**
+     * Test import complet intervention rejects a sapeur presence whose "fin"
+     * is not after its "debut" (0 minute), as the presences endpoints do.
+     *
+     * @return void
+     * @throws Exception
+     */
+    public function testImportInterventionCompletRejectsSapeurFinNotAfterDebut()
+    {
+        $year = now()->year;
+
+        $payload = [
+            'date_debut' => "$year-06-15",
+            'heure_debut' => '10:00',
+            'date_fin' => "$year-06-15",
+            'heure_fin' => '12:00',
+            'objet' => 'Test présence de 0 minute',
+            'lieu' => 'Test lieu',
+            'degre' => 2,
+            'stat_nb' => 1,
+            'sauve_personne' => 0,
+            'sauve_animaux' => 0,
+            'rapport_police' => false,
+            'localite_id' => 1,
+            'stat_federal_id' => 1,
+            'sapeur_id' => 1,
+            'type_intervention_id' => 1,
+            'sapeurs' => [
+                [
+                    'sapeur_id' => 1,
+                    'debut' => "$year-06-15 10:00",
+                    'fin' => "$year-06-15 11:00",
+                    'piquet' => false,
+                ],
+                [
+                    'sapeur_id' => 2,
+                    'debut' => "$year-06-15 11:00",
+                    'fin' => "$year-06-15 11:00",
+                    'piquet' => false,
+                ],
+            ],
+            'missions' => [],
+            'appels' => [],
+            'vehicules' => [],
+            'groupes' => [],
+            'quittances' => [],
+            'materiel' => [],
+        ];
+
+        $response = $this->json('POST', '/api/v2/interventions-complet', $payload);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['sapeurs.1.fin'])
+            ->assertJsonMissingValidationErrors(['sapeurs.0.fin']);
+
+        $this->assertDatabaseMissing('interventions', ['objet' => 'Test présence de 0 minute']);
+    }
+
+    /**
+     * Test import complet intervention rejects a mission ending before it starts,
+     * but accepts a mission ending at its start.
+     *
+     * @return void
+     * @throws Exception
+     */
+    public function testImportInterventionCompletRejectsMissionFinBeforeDebut()
+    {
+        $year = now()->year;
+
+        $payload = [
+            'date_debut' => "$year-06-15",
+            'heure_debut' => '10:00',
+            'date_fin' => "$year-06-15",
+            'heure_fin' => '12:00',
+            'objet' => 'Test mission inversée',
+            'lieu' => 'Test lieu',
+            'degre' => 2,
+            'stat_nb' => 1,
+            'sauve_personne' => 0,
+            'sauve_animaux' => 0,
+            'rapport_police' => false,
+            'localite_id' => 1,
+            'stat_federal_id' => 1,
+            'sapeur_id' => 1,
+            'type_intervention_id' => 1,
+            'sapeurs' => [],
+            'missions' => [
+                [
+                    'titre' => 'Mission instantanée',
+                    'debut' => "$year-06-15 10:30",
+                    'fin' => "$year-06-15 10:30",
+                    'sapeur_id' => 1,
+                ],
+                [
+                    'titre' => 'Mission inversée',
+                    'debut' => "$year-06-15 11:00",
+                    'fin' => "$year-06-15 10:45",
+                    'sapeur_id' => 1,
+                ],
+            ],
+            'appels' => [],
+            'vehicules' => [],
+            'groupes' => [],
+            'quittances' => [],
+            'materiel' => [],
+        ];
+
+        $response = $this->json('POST', '/api/v2/interventions-complet', $payload);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['missions.1.fin'])
+            ->assertJsonMissingValidationErrors(['missions.0.fin']);
+
+        $this->assertDatabaseMissing('interventions', ['objet' => 'Test mission inversée']);
+    }
 }

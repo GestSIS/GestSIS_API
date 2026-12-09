@@ -97,7 +97,7 @@ class InterventionController extends Controller
         $sapeurs = $request->validate([
             'sapeurs.*.sapeur_id' => 'integer|required',
             'sapeurs.*.debut' => 'date_format:Y-m-d H:i|required',
-            'sapeurs.*.fin' => 'date_format:Y-m-d H:i|required',
+            'sapeurs.*.fin' => 'date_format:Y-m-d H:i|required|after:sapeurs.*.debut',
             'sapeurs.*.piquet' => 'boolean|required',
         ]);
         $sapeurs = $sapeurs['sapeurs'] ?? [];
@@ -105,7 +105,7 @@ class InterventionController extends Controller
             'missions.*.titre' => 'string|required',
             'missions.*.resume' => 'string|nullable',
             'missions.*.debut' => 'date_format:Y-m-d H:i|required',
-            'missions.*.fin' => 'date_format:Y-m-d H:i|required',
+            'missions.*.fin' => 'date_format:Y-m-d H:i|required|after_or_equal:missions.*.debut',
             'missions.*.sapeur_id' => 'integer|exists:sapeurs,id|required_without:missions.*.sapeur',
             'missions.*.sapeur' => 'string|required_without:missions.*.sapeur_id',
         ]);
