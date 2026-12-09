@@ -243,107 +243,54 @@ class ImputationBusiness
     }
 
     /**
-     * Générer les amendes pour un sapeur
+     * Générer les amendes d'un sapeur pour l'exercice comptable
      */
     public static function genererAmendesSapeur($exerciceComptableId, $sapeurId)
     {
-        self::controlerStatusExerciceComptable($exerciceComptableId);
-
-        // Chargment de la config des amendes
-        $amendes = Amende::orderBy('ordre', 'ASC')->get();
-
-        if ($amendes->isEmpty()) {
-            throw new ArrayException(['config' => 'Pas de configurations d\'amendes'], "Aucune amende configurée");
-        }
-
-        $indexedExcuses = ExcuseType::all()->keyBy('id');
-
-        // Chargement des exercices amendés du sapeur
-        $exercices = ExerciceSapeur::where([
-            ['sapeur_id', $sapeurId],
-            ['excuse_statut', ExerciceBusiness::EXCUSE_STATUT_AMENDEE]
-        ])->join('exercices', 'exercices.id', '=', 'exercice_sapeur.exercice_id')
-            ->where('exercices.exercice_comptable_id', $exerciceComptableId)
-            ->orderBy('exercices.date', 'ASC')
-            ->orderBy('exercices.heure')
-            ->get();
-
-        // Vérifier qu'aucune amende n'est déjà payée
-        if (
-            Ecriture::where([
-                ['exercice_comptable_id', $exerciceComptableId],
-                ['sapeur_id', $sapeurId],
-                ['module', self::ECRITURE_MODULE_AMENDE]
-            ])->whereNotNull('decompte_id')->exists()
-        ) {
-            throw new ArrayException([], 'Des amendes sont déjà facturées dans un décompte.');
-        }
-
-        // Pour l'instant juste générer de nouvelles amendes
-        $ecritures = [];
-        $i = 0;
-        $nbAmende = $amendes->count();
-        foreach ($exercices as $exercice) {
-
-            $amende = $amendes[$i];
-
-            // Creation d'une écriture pour chaque exercice amendé
-            $ecriture = [
-                'tarif' => $amende->montant,
-                'quantite' => 1,
-                'total' => $amende->montant,
-                'type_unite_id' => self::UNITE_PIECE,
-
-                'designation' => $exercice->designation,
-                'complement' => $indexedExcuses[$exercice->excuse_type_id]?->designation ?? "",
-
-                'sapeur_id' => $exercice->sapeur_id,
-                'exercice_id' => $exercice->exercice_id,
-                'intervention_id' => null,
-                'compte_id' => $amende->compte_id,
-                'exercice_comptable_id' => $exerciceComptableId,
-                'ecriture_categorie_id' => $amende->ecriture_categorie_id,
-
-                'decompte_id' => null,
-                'date' => $exercice->date,
-                'heure' => $exercice->heure,
-
-                'module' => self::ECRITURE_MODULE_AMENDE,
-                'type' => self::ECRITURE_CATEGORIE_IMPOSITION_AUTRE,
-            ];
-
-            $ecritures[] = $ecriture;
-
-            if ($i + 1 < $nbAmende) {
-                $i++;
-            }
-        }
-
-        // Suppression des amendes existantes et régénération, de façon atomique
-        self::remplacerEcritures([
-            ['exercice_comptable_id', $exerciceComptableId],
-            ['sapeur_id', $sapeurId],
-            ['module', self::ECRITURE_MODULE_AMENDE]
-        ], $ecritures);
-        return $ecritures;
+        return self::genererAmendes($exerciceComptableId, $sapeurId);
     }
 
     /**
-     * Générer les amendes pour l'année comptable en cours
+     * Générer les amendes de tous les sapeurs pour l'exercice comptable
      */
     public static function genererAmendesAnnuels($exerciceComptableId)
+    {
+        return self::genererAmendes($exerciceComptableId);
+    }
+
+    /**
+     * Remplace les amendes de l'exercice comptable (d'un seul sapeur si précisé) par une écriture
+     * par exercice amendé. Les montants suivent l'ordre configuré, exercice après exercice pour
+     * chaque sapeur ; le dernier montant s'applique à toutes les amendes suivantes.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private static function genererAmendes(int $exerciceComptableId, ?int $sapeurId = null): array
     {
         self::controlerStatusExerciceComptable($exerciceComptableId);
 
         // Chargment de la config des amendes
         $amendes = Amende::orderBy('ordre', 'ASC')->get();
-
         if ($amendes->isEmpty()) {
             throw new ArrayException(['config' => 'Pas de configurations d\'amendes'], "Aucune amende configurée");
         }
 
-        // Chargement des exercices amendés du sapeur
+        $criteresAmendes = [
+            ['exercice_comptable_id', $exerciceComptableId],
+            ['module', self::ECRITURE_MODULE_AMENDE],
+        ];
+        if ($sapeurId !== null) {
+            $criteresAmendes[] = ['sapeur_id', $sapeurId];
+        }
+
+        // Vérifier qu'aucune amende n'est déjà payée
+        if (Ecriture::where($criteresAmendes)->whereNotNull('decompte_id')->exists()) {
+            throw new ArrayException([], 'Des amendes sont déjà facturées dans un décompte.');
+        }
+
+        // Chargement des exercices amendés
         $exercices = ExerciceSapeur::where('excuse_statut', ExerciceBusiness::EXCUSE_STATUT_AMENDEE)
+            ->when($sapeurId !== null, fn($query) => $query->where('exercice_sapeur.sapeur_id', $sapeurId))
             ->join('exercices', 'exercices.id', '=', 'exercice_sapeur.exercice_id')
             ->where('exercices.exercice_comptable_id', $exerciceComptableId)
             ->orderBy('exercice_sapeur.sapeur_id', 'ASC')
@@ -353,32 +300,14 @@ class ImputationBusiness
 
         $indexedExcuses = ExcuseType::all()->keyBy('id');
 
-        // Vérifier qu'aucune amende n'est déjà payée
-        if (
-            Ecriture::where([
-                ['exercice_comptable_id', $exerciceComptableId],
-                ['module', self::ECRITURE_MODULE_AMENDE]
-            ])->whereNotNull('decompte_id')->exists()
-        ) {
-            throw new ArrayException([], 'Des amendes sont déjà facturées dans un décompte.');
-        }
-
-        // Pour l'instant juste générer de nouvelles amendes
-        $newEcritures = [];
-        $i = 0;
-        $sapeurId = -1;
-        $nbAmende = $amendes->count();
-
+        $ecritures = [];
+        $amendesCount = []; // Nombre d'amendes déjà générées par sapeur
         foreach ($exercices as $exercice) {
-            if ($sapeurId !== $exercice->sapeur_id) {
-                $i = 0;
-                $sapeurId = $exercice->sapeur_id;
-            }
+            $rank = $amendesCount[$exercice->sapeur_id] ?? 0;
+            $amendesCount[$exercice->sapeur_id] = $rank + 1;
+            $amende = $amendes[min($rank, $amendes->count() - 1)];
 
-            $amende = $amendes[$i];
-
-            // Creation d'une écriture pour chaque exercice amendé
-            $ecriture = [
+            $ecritures[] = [
                 'tarif' => $amende->montant,
                 'quantite' => 1,
                 'total' => $amende->montant,
@@ -401,20 +330,11 @@ class ImputationBusiness
                 'module' => self::ECRITURE_MODULE_AMENDE,
                 'type' => self::ECRITURE_CATEGORIE_IMPOSITION_AUTRE,
             ];
-
-            $newEcritures[] = $ecriture;
-
-            if ($i + 1 < $nbAmende) {
-                $i++;
-            }
         }
 
         // Suppression des amendes existantes et régénération, de façon atomique
-        self::remplacerEcritures([
-            ['exercice_comptable_id', $exerciceComptableId],
-            ['module', self::ECRITURE_MODULE_AMENDE]
-        ], $newEcritures);
-        return $newEcritures;
+        self::remplacerEcritures($criteresAmendes, $ecritures);
+        return $ecritures;
     }
 
     /**
@@ -919,19 +839,15 @@ class ImputationBusiness
             throw new ArrayException([], "Type d'indemnité introuvable");
         }
 
-        $unite = $indemniteType->type_unite_id;
+        if (!in_array($indemniteType->type_unite_id, [self::UNITE_PIECE, self::UNITE_FORFAIT, self::UNITE_HEURE], true)) {
+            throw new ArrayException([], "Unité non supportée");
+        }
+
         $designation = self::designationExercice($exercice);
-        $sapeurs = collect($exercice->sapeurs)->filter(fn($sap) => $sap->present)->values()->all();
+        $ecritures = self::ecrituresExercice($exercice, $indemniteType, $designation);
 
-        DB::transaction(function () use ($exercice, $exerciceId, $sapeurs, $indemniteType, $designation, $unite) {
-            if ($unite === self::UNITE_PIECE || $unite === self::UNITE_FORFAIT) {
-                self::imputerExerciceParPiece($exercice, $sapeurs, $indemniteType, $designation);
-            } elseif ($unite === self::UNITE_HEURE) {
-                self::imputerExerciceParHeure($exercice, $sapeurs, $indemniteType, $designation);
-            } else {
-                throw new ArrayException([], "Unité non supportée");
-            }
-
+        DB::transaction(function () use ($exerciceId, $ecritures, $designation) {
+            self::insererEcritures($ecritures);
             self::imputerTravauxLies('exercice_id', $exerciceId, $designation);
 
             // Changer le statut de l'exercice
@@ -940,45 +856,48 @@ class ImputationBusiness
         return ExerciceBusiness::EXERCICE_STATUT_IMPUTE;
     }
 
-    private static function imputerExerciceParPiece($exercice, $sapeurs, $indemniteType, $designation)
+    /**
+     * Écritures des sapeurs présents : une par tarif de la fonction du sapeur, ou par tarif par défaut
+     * (lignes sans fonction) si sa fonction n'a pas de tarif dédié.
+     *
+     * Par heure, la quantité est la durée de l'exercice et le total est arrondi aux 5 centimes ;
+     * par pièce ou forfait, la quantité vaut 1 et le total le tarif.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private static function ecrituresExercice(Exercice $exercice, IndemniteExerciceType $indemniteType, string $designation): array
     {
-        if ($sapeurs === []) {
-            return;
-        }
+        $parHeure = $indemniteType->type_unite_id === self::UNITE_HEURE;
+        $quantite = $parHeure ? $exercice->duree / 60 : 1;
 
-        // Charger tous les détails des sapeurs en amont pour éviter les requêtes N+1
-        $sapeurIds = collect($sapeurs)->pluck('sapeur_id');
-        $sapeursDetails = Sapeur::whereIn('id', $sapeurIds)->get()->keyBy('id');
+        $sapeurIds = $exercice->sapeurs->filter(fn($sapeur) => $sapeur->present)->pluck('sapeur_id');
+        $fonctionsSapeurs = Sapeur::whereIn('id', $sapeurIds)->pluck('fonction_id', 'id');
 
-        // Prétraiter le mapping des tarifs par fonction pour éviter les filtrages répétés
         // Les lignes sans fonction (clé '' après groupBy) servent de tarifs par défaut
-        $groupedFonctions = $indemniteType->fonctions->toBase()->groupBy('fonction_id');
-        $defaultTarifs = $groupedFonctions->get('', collect())->all();
-        $tarifsByFonction = $groupedFonctions->except([''])->all();
+        $tarifsByFonction = $indemniteType->fonctions->toBase()->groupBy('fonction_id');
+        $defaultTarifs = $tarifsByFonction->get('', collect());
 
         $ecritures = [];
-        foreach ($sapeurs as $sapeur) {
-            $sapeurDetails = $sapeursDetails->get($sapeur->sapeur_id);
-            if (!$sapeurDetails) {
+        foreach ($sapeurIds as $sapeurId) {
+            if (!$fonctionsSapeurs->has($sapeurId)) {
                 continue;
             }
 
-            $fonction_tarifs = $tarifsByFonction[$sapeurDetails->fonction_id] ?? $defaultTarifs;
-
-            foreach ($fonction_tarifs as $indemnite) {
-                // Par pièce et pas par fonction -> pas de calcul
+            $fonctionId = $fonctionsSapeurs[$sapeurId];
+            $tarifs = $fonctionId !== null ? $tarifsByFonction->get($fonctionId, $defaultTarifs) : $defaultTarifs;
+            foreach ($tarifs as $indemnite) {
                 $ecritures[] = [
                     'tarif' => $indemnite->tarif,
-                    'quantite' => 1,
+                    'quantite' => $quantite,
                     'tarif_min' => null,
                     'tarif_min_pour' => null,
-                    'total' => $indemnite->tarif,
+                    'total' => $parHeure ? self::arrondi_5_centimes($indemnite->tarif * $quantite) : $indemnite->tarif,
 
                     'compte_id' => $indemnite->compte_id,
 
                     'designation' => $designation,
                     'type_unite_id' => $indemniteType->type_unite_id,
-                    'sapeur_id' => $sapeur->sapeur_id,
+                    'sapeur_id' => $sapeurId,
                     'exercice_comptable_id' => $exercice->exercice_comptable_id,
                     'exercice_id' => $exercice->id,
                     'ecriture_categorie_id' => $indemniteType->ecriture_categorie_id,
@@ -991,65 +910,7 @@ class ImputationBusiness
             }
         }
 
-        self::insererEcritures($ecritures);
-    }
-
-    private static function imputerExerciceParHeure($exercice, $sapeurs, $indemniteType, $designation)
-    {
-        if ($sapeurs === []) {
-            return;
-        }
-
-        $duree = $exercice->duree / 60;
-
-        // Charger tous les détails des sapeurs en amont pour éviter les requêtes N+1
-        $sapeurIds = collect($sapeurs)->pluck('sapeur_id');
-        $sapeursDetails = Sapeur::whereIn('id', $sapeurIds)->get()->keyBy('id');
-
-        // Prétraiter le mapping des tarifs par fonction pour éviter les filtrages répétés
-        // Les lignes sans fonction (clé '' après groupBy) servent de tarifs par défaut
-        $groupedFonctions = $indemniteType->fonctions->toBase()->groupBy('fonction_id');
-        $defaultTarifs = $groupedFonctions->get('', collect())->all();
-        $tarifsByFonction = $groupedFonctions->except([''])->all();
-
-        $ecritures = [];
-        foreach ($sapeurs as $sapeur) {
-            $sapeurDetails = $sapeursDetails->get($sapeur->sapeur_id);
-            if (!$sapeurDetails) {
-                continue;
-            }
-
-            $fonction_tarifs = $tarifsByFonction[$sapeurDetails->fonction_id] ?? $defaultTarifs;
-
-            foreach ($fonction_tarifs as $indemnite) {
-                $total = self::arrondi_5_centimes($indemnite->tarif * $duree);
-
-                // Par heure -> calcul de la durée
-                $ecritures[] = [
-                    'tarif' => $indemnite->tarif,
-                    'quantite' => $duree,
-                    'tarif_min' => null,
-                    'tarif_min_pour' => null,
-                    'total' => $total,
-
-                    'compte_id' => $indemnite->compte_id,
-
-                    'designation' => $designation,
-                    'type_unite_id' => $indemniteType->type_unite_id,
-                    'sapeur_id' => $sapeur->sapeur_id,
-                    'exercice_comptable_id' => $exercice->exercice_comptable_id,
-                    'exercice_id' => $exercice->id,
-                    'ecriture_categorie_id' => $indemniteType->ecriture_categorie_id,
-                    'date' => $exercice->date,
-                    'heure' => $exercice->heure,
-
-                    'module' => self::ECRITURE_MODULE_EXERCICE,
-                    'type' => $indemnite->type,
-                ];
-            }
-        }
-
-        self::insererEcritures($ecritures);
+        return $ecritures;
     }
 
     /**
@@ -1350,50 +1211,31 @@ class ImputationBusiness
     public static function justificatifIndividuel(int $exerciceComptableId, int $compteId, string $sisKey)
     {
         $compte = Compte::with([
-            'ecritures' => function ($query) use ($exerciceComptableId) {
-                $query->where('exercice_comptable_id', $exerciceComptableId)->orderBy('date', 'asc');
-            }
+            'ecritures' => fn($query) => $query->where('exercice_comptable_id', $exerciceComptableId)->orderBy('date', 'asc'),
         ])->find($compteId);
         if ($compte === null) {
             throw new ArrayException([], 'Compte introuvable');
         }
 
-        $sapeursMap = Sapeur::get(['id', 'nom', 'prenom'])
-            ->mapWithKeys(fn($sapeur) => [$sapeur->id => "$sapeur->nom $sapeur->prenom"])
-            ->all();
-
-        $decomptesMap = Decompte::where('exercice_comptable_id', $exerciceComptableId)
-            ->pluck('date', 'id')
-            ->all();
-
-        $logoPath = SisParamBusiness::getLogo($sisKey);
-        $content = TypstToPdfGenerator::generateDocument(
-            TypstTemplate::Comptes,
-            [
-                "date" => Carbon::now(),
-                "comptes" => [$compte],
-                "sapeurs" => $sapeursMap,
-                "decomptes" => $decomptesMap,
-            ],
-            $logoPath
-        );
-        return response()->streamDownload(
-            function () use ($content) {
-                echo $content;
-            },
-            'justificatif_individuel.pdf',
-            ['Content-Type' => 'application/pdf']
-        );
+        return self::streamJustificatifPdf($exerciceComptableId, [$compte], $sisKey, 'justificatif_individuel.pdf');
     }
 
     public static function justificatifComplet(int $exerciceComptableId, string $sisKey)
     {
         $comptes = Compte::with([
-            'ecritures' => function ($query) use ($exerciceComptableId) {
-                $query->where('exercice_comptable_id', $exerciceComptableId)->orderBy('date', 'asc');
-            }
+            'ecritures' => fn($query) => $query->where('exercice_comptable_id', $exerciceComptableId)->orderBy('date', 'asc'),
         ])->orderBy('numero', 'asc')->get();
 
+        return self::streamJustificatifPdf($exerciceComptableId, $comptes, $sisKey, 'justificatif_complet.pdf');
+    }
+
+    /**
+     * PDF des écritures des comptes donnés, avec le nom des sapeurs et la date des décomptes
+     *
+     * @param iterable<int, Compte> $comptes comptes avec leurs écritures de l'exercice comptable
+     */
+    private static function streamJustificatifPdf(int $exerciceComptableId, iterable $comptes, string $sisKey, string $fileName)
+    {
         $sapeursMap = Sapeur::get(['id', 'nom', 'prenom'])
             ->mapWithKeys(fn($sapeur) => [$sapeur->id => "$sapeur->nom $sapeur->prenom"])
             ->all();
@@ -1402,7 +1244,6 @@ class ImputationBusiness
             ->pluck('date', 'id')
             ->all();
 
-        $logoPath = SisParamBusiness::getLogo($sisKey);
         $content = TypstToPdfGenerator::generateDocument(
             TypstTemplate::Comptes,
             [
@@ -1411,13 +1252,13 @@ class ImputationBusiness
                 "sapeurs" => $sapeursMap,
                 "decomptes" => $decomptesMap,
             ],
-            $logoPath
+            SisParamBusiness::getLogo($sisKey)
         );
         return response()->streamDownload(
             function () use ($content) {
                 echo $content;
             },
-            'justificatif_complet.pdf',
+            $fileName,
             ['Content-Type' => 'application/pdf']
         );
     }
