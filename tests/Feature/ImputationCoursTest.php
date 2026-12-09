@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Cours;
 use App\Models\CoursSapeur;
+use App\Models\Ecriture;
 use App\Models\IndemniteCoursType;
 use App\Models\IndemniteCoursFonction;
 use App\Models\Localite;
@@ -218,5 +219,48 @@ class ImputationCoursTest extends TestCase
 
         // Vérifier que l'annulation a réussi
         $result->assertStatus(200);
+    }
+
+    /**
+     * Une écriture par ligne du type d'indemnité : par jour, quantité = durée du cours et total
+     * arrondi aux 5 centimes ; par pièce ou forfait, quantité 1 et total = tarif.
+     */
+    public function testImputationCoursMontantsParUnite()
+    {
+        $indemniteType = IndemniteCoursType::create(['designation' => 'Cours mixte', 'ecriture_categorie_id' => 5]);
+        $indemniteType->fonctions()->createMany([
+            ['type' => 10, 'tarif' => 33.33, 'type_unite_id' => 5, 'compte_id' => 7, 'fonction_id' => null],
+            ['type' => 11, 'tarif' => 12.00, 'type_unite_id' => 1, 'compte_id' => 8, 'fonction_id' => null],
+        ]);
+        $param = ["exercice_comptable_id" => $this->exerciceComptableId, "indemnite_cours_type_id" => $indemniteType->id];
+
+        $response = $this->json('POST', "/api/v2/imputation/cours/{$this->coursSapeurTwoId}", $param);
+
+        $response->assertStatus(200)->assertJsonCount(2, 'data');
+        // 1.5 jour × 33.33 = 49.995 → 50.00
+        $this->assertSame(
+            [[7, 10, '1.50', '50.00'], [8, 11, '1.00', '12.00']],
+            Ecriture::where('cours_sapeur_id', $this->coursSapeurTwoId)->orderBy('id')->get()
+                ->map(fn(Ecriture $e) => [$e->compte_id, $e->type, (string) $e->quantite, (string) $e->total])
+                ->all()
+        );
+    }
+
+    /**
+     * Une unité non gérée (ex. heure) est refusée sans aucune écriture.
+     */
+    public function testImputationCoursRefuseeSiUniteNonSupportee()
+    {
+        $indemniteType = IndemniteCoursType::create(['designation' => 'Cours horaire', 'ecriture_categorie_id' => 5]);
+        $indemniteType->fonctions()->createMany([
+            ['type' => 10, 'tarif' => 50.00, 'type_unite_id' => 5, 'compte_id' => 7, 'fonction_id' => null],
+            ['type' => 10, 'tarif' => 20.00, 'type_unite_id' => 2, 'compte_id' => 7, 'fonction_id' => null],
+        ]);
+        $param = ["exercice_comptable_id" => $this->exerciceComptableId, "indemnite_cours_type_id" => $indemniteType->id];
+
+        $response = $this->json('POST', "/api/v2/imputation/cours/{$this->coursSapeurTwoId}", $param);
+
+        $response->assertStatus(422);
+        $this->assertSame(0, Ecriture::where('cours_sapeur_id', $this->coursSapeurTwoId)->count());
     }
 }

@@ -300,37 +300,36 @@ class ImputationBusiness
 
         $indexedExcuses = ExcuseType::all()->keyBy('id');
 
-        $ecritures = [];
-        $amendesCount = []; // Nombre d'amendes déjà générées par sapeur
-        foreach ($exercices as $exercice) {
-            $rank = $amendesCount[$exercice->sapeur_id] ?? 0;
-            $amendesCount[$exercice->sapeur_id] = $rank + 1;
-            $amende = $amendes[min($rank, $amendes->count() - 1)];
+        // Le montant dépend du rang de l'exercice dans l'année du sapeur, le dernier montant s'appliquant au-delà
+        $ecritures = $exercices->toBase()->groupBy('sapeur_id')
+            ->flatMap(fn($exercicesSapeur) => $exercicesSapeur->values()->map(function ($exercice, $rank) use ($amendes, $indexedExcuses, $exerciceComptableId) {
+                $amende = $amendes[min($rank, $amendes->count() - 1)];
 
-            $ecritures[] = [
-                'tarif' => $amende->montant,
-                'quantite' => 1,
-                'total' => $amende->montant,
-                'type_unite_id' => self::UNITE_PIECE,
+                return [
+                    'tarif' => $amende->montant,
+                    'quantite' => 1,
+                    'total' => $amende->montant,
+                    'type_unite_id' => self::UNITE_PIECE,
 
-                'designation' => $exercice->designation,
-                'complement' => $indexedExcuses[$exercice->excuse_type_id]?->designation ?? "",
+                    'designation' => $exercice->designation,
+                    'complement' => $indexedExcuses[$exercice->excuse_type_id]?->designation ?? "",
 
-                'sapeur_id' => $exercice->sapeur_id,
-                'exercice_id' => $exercice->exercice_id,
-                'intervention_id' => null,
-                'compte_id' => $amende->compte_id,
-                'exercice_comptable_id' => $exerciceComptableId,
-                'ecriture_categorie_id' => $amende->ecriture_categorie_id,
+                    'sapeur_id' => $exercice->sapeur_id,
+                    'exercice_id' => $exercice->exercice_id,
+                    'intervention_id' => null,
+                    'compte_id' => $amende->compte_id,
+                    'exercice_comptable_id' => $exerciceComptableId,
+                    'ecriture_categorie_id' => $amende->ecriture_categorie_id,
 
-                'decompte_id' => null,
-                'date' => $exercice->date,
-                'heure' => $exercice->heure,
+                    'decompte_id' => null,
+                    'date' => $exercice->date,
+                    'heure' => $exercice->heure,
 
-                'module' => self::ECRITURE_MODULE_AMENDE,
-                'type' => self::ECRITURE_CATEGORIE_IMPOSITION_AUTRE,
-            ];
-        }
+                    'module' => self::ECRITURE_MODULE_AMENDE,
+                    'type' => self::ECRITURE_CATEGORIE_IMPOSITION_AUTRE,
+                ];
+            }))
+            ->all();
 
         // Suppression des amendes existantes et régénération, de façon atomique
         self::remplacerEcritures($criteresAmendes, $ecritures);
@@ -873,20 +872,15 @@ class ImputationBusiness
         $sapeurIds = $exercice->sapeurs->filter(fn($sapeur) => $sapeur->present)->pluck('sapeur_id');
         $fonctionsSapeurs = Sapeur::whereIn('id', $sapeurIds)->pluck('fonction_id', 'id');
 
-        // Les lignes sans fonction (clé '' après groupBy) servent de tarifs par défaut
+        // Les lignes sans fonction (clé '' après groupBy) servent de tarifs par défaut,
+        // pour un sapeur sans fonction ou dont la fonction n'a pas de tarif dédié
         $tarifsByFonction = $indemniteType->fonctions->toBase()->groupBy('fonction_id');
         $defaultTarifs = $tarifsByFonction->get('', collect());
 
-        $ecritures = [];
-        foreach ($sapeurIds as $sapeurId) {
-            if (!$fonctionsSapeurs->has($sapeurId)) {
-                continue;
-            }
-
-            $fonctionId = $fonctionsSapeurs[$sapeurId];
-            $tarifs = $fonctionId !== null ? $tarifsByFonction->get($fonctionId, $defaultTarifs) : $defaultTarifs;
-            foreach ($tarifs as $indemnite) {
-                $ecritures[] = [
+        return $sapeurIds
+            ->filter(fn($sapeurId) => $fonctionsSapeurs->has($sapeurId))
+            ->flatMap(fn($sapeurId) => $tarifsByFonction->get($fonctionsSapeurs[$sapeurId] ?? '', $defaultTarifs)
+                ->map(fn($indemnite) => [
                     'tarif' => $indemnite->tarif,
                     'quantite' => $quantite,
                     'tarif_min' => null,
@@ -906,15 +900,12 @@ class ImputationBusiness
 
                     'module' => self::ECRITURE_MODULE_EXERCICE,
                     'type' => $indemnite->type,
-                ];
-            }
-        }
-
-        return $ecritures;
+                ]))
+            ->all();
     }
 
     /**
-     * Génères des frais annuels pour les sapeurs n'ayant pas encore de frais annuels
+     * Imputation d'un cours suivi par un sapeur : une écriture par ligne du type d'indemnité
      */
     public static function imputerCours(int $coursSapeurId, $data)
     {
@@ -946,11 +937,18 @@ class ImputationBusiness
             throw new ArrayException([], "Aucune fonction configurée pour ce type d'indemnité");
         }
 
-        $ecritures = [];
         $designation = "Cours " . $cours->cours->designation;
+        $ecritures = $indemniteType->fonctions->toBase()->map(function ($fonction) use ($cours, $coursSapeurId, $data, $indemniteType, $designation) {
+            [$quantite, $total] = match ($fonction->type_unite_id) {
+                self::UNITE_JOUR => [$cours->duree, self::arrondi_5_centimes($cours->duree * $fonction->tarif)],
+                self::UNITE_FORFAIT, self::UNITE_PIECE => [1.0, $fonction->tarif],
+                default => throw new ArrayException([], "Unité de l'indemnité type invalide"),
+            };
 
-        foreach ($indemniteType->fonctions as $fonction) {
-            $ecriture = [
+            return [
+                'tarif' => $fonction->tarif,
+                'quantite' => $quantite,
+                'total' => $total,
                 'compte_id' => $fonction->compte_id,
                 'designation' => $designation,
                 'type_unite_id' => $fonction->type_unite_id,
@@ -963,27 +961,7 @@ class ImputationBusiness
                 'module' => self::ECRITURE_MODULE_COURS,
                 'type' => $fonction->type,
             ];
-
-            switch ($fonction->type_unite_id) {
-                case self::UNITE_JOUR:
-                    $ecriture['tarif'] = $fonction->tarif;
-                    $ecriture['quantite'] = $cours->duree;
-                    $ecriture['total'] = self::arrondi_5_centimes($cours->duree * $fonction->tarif);
-                    break;
-
-                case self::UNITE_FORFAIT:
-                case self::UNITE_PIECE:
-                    $ecriture['tarif'] = $fonction->tarif;
-                    $ecriture['quantite'] = 1.0;
-                    $ecriture['total'] = $fonction->tarif;
-                    break;
-
-                default:
-                    throw new ArrayException([], "Unité de l'indemnité type invalide");
-            }
-
-            $ecritures[] = $ecriture;
-        }
+        })->all();
 
         self::insererEcritures($ecritures);
         return $ecritures;
@@ -1068,11 +1046,8 @@ class ImputationBusiness
             ->get()
             ->keyBy('id');
 
-        $ecritures = [];
-
-        foreach ($travaux as $travail) {
+        return $travaux->toBase()->flatMap(function ($travail) use ($indexedTypes, $lienEvenement, $designationEvenement) {
             $type = $indexedTypes->get($travail->travail_type_id);
-
             if (!$type) {
                 throw new ArrayException([], "Type de travail introuvable pour le travail ID {$travail->id}");
             }
@@ -1082,29 +1057,26 @@ class ImputationBusiness
                 [trim($type->designation ?? ''), trim($travail->designation ?? '')],
                 fn(string $part) => $part !== '' && $part !== '-'
             ));
-            foreach ($type->fonctions as $fonction) {
-                $ecritures[] = [
-                    'tarif' => $fonction->tarif,
-                    'quantite' => $travail->quantite,
-                    'total' => self::arrondi_5_centimes($travail->quantite * $fonction->tarif),
-                    'compte_id' => $fonction->compte_id,
-                    'designation' => $designationEvenement ?? $nature,
-                    'complement' => $designationEvenement === null ? null : $nature,
-                    'type_unite_id' => $type->type_unite_id,
-                    'sapeur_id' => $travail->sapeur_id,
-                    'travail_id' => $travail->id,
-                    'exercice_comptable_id' => $travail->exercice_comptable_id,
-                    'ecriture_categorie_id' => $type->ecriture_categorie_id,
-                    'date' => $travail->date,
-                    'heure' => '00:00:00',
-                    'module' => self::ECRITURE_MODULE_FICHE_TRAVAIL,
-                    'type' => $fonction->type,
-                    ...$lienEvenement,
-                ];
-            }
-        }
 
-        return $ecritures;
+            return $type->fonctions->toBase()->map(fn($fonction) => [
+                'tarif' => $fonction->tarif,
+                'quantite' => $travail->quantite,
+                'total' => self::arrondi_5_centimes($travail->quantite * $fonction->tarif),
+                'compte_id' => $fonction->compte_id,
+                'designation' => $designationEvenement ?? $nature,
+                'complement' => $designationEvenement === null ? null : $nature,
+                'type_unite_id' => $type->type_unite_id,
+                'sapeur_id' => $travail->sapeur_id,
+                'travail_id' => $travail->id,
+                'exercice_comptable_id' => $travail->exercice_comptable_id,
+                'ecriture_categorie_id' => $type->ecriture_categorie_id,
+                'date' => $travail->date,
+                'heure' => '00:00:00',
+                'module' => self::ECRITURE_MODULE_FICHE_TRAVAIL,
+                'type' => $fonction->type,
+                ...$lienEvenement,
+            ]);
+        })->all();
     }
 
     /**
