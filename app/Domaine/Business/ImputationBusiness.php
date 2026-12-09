@@ -832,263 +832,98 @@ class ImputationBusiness
     }
 
     /**
-     * Les deux périodes de nuit susceptibles de chevaucher une présence autour du jour donné
+     * Heures de nuit comprises dans une tranche [début, fin] d'une même journée
      *
-     * Cale $debutNuit/$finNuit sur le jour puis retourne [oneStart, oneEnd, twoStart, twoEnd] :
-     * la nuit commençant la veille et celle commençant le jour même.
-     *
-     * @return array{0: Carbon, 1: Carbon, 2: Carbon, 3: Carbon}
+     * Deux nuits peuvent chevaucher la journée : celle commencée la veille et celle commençant le jour même.
      */
-    private static function periodesDeNuit(Carbon $debutNuit, Carbon $finNuit, Carbon $jour): array
+    private static function nightHours(Carbon $nightStart, Carbon $nightEnd, Carbon $start, Carbon $end): float
     {
-        $debutNuit->setDate($jour->year, $jour->month, $jour->day);
-        $finNuit->setDate($jour->year, $jour->month, $jour->day);
-        if ($finNuit <= $debutNuit) {
+        $dayNightStart = $start->copy()->setTimeFrom($nightStart);
+        $dayNightEnd = $start->copy()->setTimeFrom($nightEnd);
+        if ($dayNightEnd <= $dayNightStart) {
             // La plage de nuit traverse minuit
-            $finNuit->addDay();
+            $dayNightEnd->addDay();
         }
 
-        return [
-            $debutNuit->copy()->subDay(),
-            $finNuit->copy()->subDay(),
-            $debutNuit->copy(),
-            $finNuit->copy(),
-        ];
+        $hours = 0;
+        foreach ([-1, 0] as $dayOffset) {
+            $overlapStart = $start->max($dayNightStart->copy()->addDays($dayOffset));
+            $overlapEnd = $end->min($dayNightEnd->copy()->addDays($dayOffset));
+            $hours += max($overlapStart->diffInHours($overlapEnd, false), 0);
+        }
+        return $hours;
     }
 
     /**
      * Générer les écritures liés aux présences des sapeurs durant cette intervention
      *
-     * Décompose le temps de chaque sapeurs entre
-     * - Week-end (nuit inclus)
+     * Découpe chaque présence jour par jour, puis répartit chaque tranche entre
+     * - Week-end (nuit incluse)
      * - Nuit
      * - Normal
-     * Puis calcul le total avec les taux paramétrés.
+     * Puis calcul le total avec les taux paramétrés (un taux null ou à 0 est considéré comme absent).
      */
     private static function imputerInterventionTaux($intervention, $indemniteType): array
     {
         $designation = self::designationIntervention($intervention);
 
-        // Grouper les présences par sapeurs
-        $sapeurs = $intervention->presences->groupBy('sapeur_id')->all();
-
-        // Récupération des tarifs (un taux null ou à 0 est considéré comme absent)
         $tarif = floatval($indemniteType->tarif);
         $tauxWeekend = floatval($indemniteType->taux_weekend);
         $tauxNuit = floatval($indemniteType->taux_nuit);
-
-        $testWeekend = $tauxWeekend > 0;
-        $testNuit = $tauxNuit > 0;
-
-        // Durée de la période de nuit
-        $dureeNuit = 0;
-        $debutNuit = null;
-        $finNuit = null;
-
-        if ($testNuit) {
-            $debutNuit = Carbon::parse($indemniteType->debut);
-            $finNuit = Carbon::parse($indemniteType->fin);
-
-            if (!($finNuit > $debutNuit)) {
-                $finNuit->addDays(1);
-            }
-            $dureeNuit += $debutNuit->diffInHours($finNuit);
-        }
+        $nightStart = Carbon::parse($indemniteType->debut);
+        $nightEnd = Carbon::parse($indemniteType->fin);
 
         $ecritures = [];
-
-        // Calcul la durée de présence dans chaque catégorie (week-end, nuit, standard)
-        foreach ($sapeurs as $sapeur_id => $presences) {
+        foreach ($intervention->presences->groupBy('sapeur_id') as $sapeurId => $presences) {
             // Durées calculées en heures
-            $dureeTarifStandard = 0;
-            $dureeTarifWeekend = 0;
-            $dureeTarifNuit = 0;
+            $dureeStandard = 0;
+            $dureeNuit = 0;
+            $dureeWeekend = 0;
 
             foreach ($presences as $presence) {
-                $debut = Carbon::parse($presence->debut);
-                $fin = Carbon::parse($presence->fin);
-                $duree = $debut->diffInHours($fin);
+                $start = Carbon::parse($presence->debut);
+                $end = Carbon::parse($presence->fin);
 
-                if (!$testWeekend && !$testNuit) {
-                    //Pas de taux
-                    $dureeTarifStandard += $duree;
-                } else {
+                while ($start < $end) {
+                    $dayEnd = $start->copy()->addDay()->startOfDay()->min($end);
+                    $hours = $start->diffInHours($dayEnd);
 
-                    // Arrondir debut à la fin de la première journée
-                    // Arrondir fin à la fin de l'avant dernière journée
-                    $debutCarbon = $debut->copy()->ceilDay();
-                    $finCarbon = $fin->copy()->floorDay();
-
-                    $nbJourWeekend = 0;
-                    $nbJourSemaine = 0;
-                    if ($debutCarbon < $finCarbon) {
-                        $nbJourWeekend += $debutCarbon->diffInDaysFiltered(function (Carbon $date) {
-                            return $date->isWeekend();
-                        }, $finCarbon);
-                        $nbJourSemaine += $debutCarbon->diffInDaysFiltered(function (Carbon $date) {
-                            return !$date->isWeekend();
-                        }, $finCarbon);
-                    }
-
-                    // Ajout des jours complet de présence
-                    if ($testWeekend && $testNuit) {
-                        $dureeTarifStandard += $nbJourSemaine * (24 - $dureeNuit);
-                        $dureeTarifWeekend += $nbJourWeekend * 24;
-                        $dureeTarifNuit += $nbJourSemaine * $dureeNuit;
-                    } elseif ($testWeekend) {
-                        $dureeTarifWeekend += $nbJourWeekend * 24;
-                        $dureeTarifStandard += $nbJourSemaine * 24;
-                    } elseif ($testNuit) {
-                        $dureeTarifStandard += ($nbJourSemaine + $nbJourWeekend) * (24 - $dureeNuit);
-                        $dureeTarifNuit += ($nbJourSemaine + $nbJourWeekend) * $dureeNuit;
+                    if ($tauxWeekend > 0 && $start->isWeekend()) {
+                        $dureeWeekend += $hours;
                     } else {
-                        $dureeTarifStandard += ($nbJourSemaine + $nbJourWeekend) * 24;
+                        $nightHours = $tauxNuit > 0 ? self::nightHours($nightStart, $nightEnd, $start, $dayEnd) : 0;
+                        $dureeNuit += $nightHours;
+                        $dureeStandard += $hours - $nightHours;
                     }
 
-                    // Définition des deux périodes de nuit qui peuvent potentiellement overlap sur la présence
-                    $nightPeriodOneStart = null;
-                    $nightPeriodOneEnd = null;
-                    $nightPeriodTwoStart = null;
-                    $nightPeriodTwoEnd = null;
-                    if ($testNuit) {
-                        [$nightPeriodOneStart, $nightPeriodOneEnd, $nightPeriodTwoStart, $nightPeriodTwoEnd] =
-                            self::periodesDeNuit($debutNuit, $finNuit, $debut);
-                    }
-
-                    if ($debutCarbon->copy()->subDay() == $finCarbon) {
-                        // Debut et fin la même journée
-                        if ($debut->isWeekend() && $testWeekend) {
-                            $dureeTarifWeekend += $duree;
-                        } elseif ($testNuit) {
-                            $overlapping = 0;
-                            $overlapping += max($debut->max($nightPeriodOneStart)->diffInHours($fin->min($nightPeriodOneEnd), false), 0.0);
-                            $overlapping += max($debut->max($nightPeriodTwoStart)->diffInHours($fin->min($nightPeriodTwoEnd), false), 0.0);
-                            $dureeTarifNuit += $overlapping;
-                            $dureeTarifStandard += $duree - $overlapping;
-                        } else {
-                            $dureeTarifStandard += $duree;
-                        }
-                    } else {
-                        // Période portant sur deux jours
-
-                        // Modification de la durée
-                        $finJour = $debut->copy()->ceilDay();
-                        $duree = $debut->diffInHours($finJour);
-
-                        // Premier jour de la présence -> début
-                        if ($debut->isWeekend() && $testWeekend) {
-                            $dureeTarifWeekend += $duree;
-                        } elseif ($testNuit) {
-                            $overlapping = 0;
-
-                            // Créer les dates de début et fin de la période 1
-                            $overlapping += max($debut->max($nightPeriodOneStart)->diffInHours($finJour->min($nightPeriodOneEnd), false), 0);
-                            $overlapping += max($debut->max($nightPeriodTwoStart)->diffInHours($finJour->min($nightPeriodTwoEnd), false), 0);
-
-                            $dureeTarifNuit += $overlapping;
-                            $dureeTarifStandard += $duree - $overlapping;
-                        } else {
-                            $dureeTarifStandard += $duree;
-                        }
-
-                        // Deuxième jour de la présence -> fin
-
-                        // Modification de la durée
-                        $debutJour = $fin->copy()->floorDay();
-                        $duree = $debutJour->diffInHours($fin);
-
-                        if ($fin->isWeekend() && $testWeekend) {
-                            $dureeTarifWeekend += $duree;
-                        } elseif ($testNuit) {
-                            $overlapping = 0;
-
-                            [$nightPeriodOneStart, $nightPeriodOneEnd, $nightPeriodTwoStart, $nightPeriodTwoEnd] =
-                                self::periodesDeNuit($debutNuit, $finNuit, $fin);
-
-                            $overlapping += max($debutJour->max($nightPeriodOneStart)->diffInHours($fin->min($nightPeriodOneEnd), false), 0);
-                            $overlapping += max($debutJour->max($nightPeriodTwoStart)->diffInHours($fin->min($nightPeriodTwoEnd), false), 0);
-
-                            $dureeTarifNuit += $overlapping;
-                            $dureeTarifStandard += $duree - $overlapping;
-                        } else {
-                            $dureeTarifStandard += $duree;
-                        }
-                    }
+                    $start = $dayEnd;
                 }
             }
 
-            // Calcul des totaux
-            $totalTarifStandard = self::arrondi_5_centimes($tarif * $dureeTarifStandard);
-            $totalTarifNuit = self::arrondi_5_centimes($tarif * $dureeTarifNuit * $tauxNuit);
-            $totalTarifWeekend = self::arrondi_5_centimes($tarif * $dureeTarifWeekend * $tauxWeekend);
+            $categories = [
+                [$dureeStandard, null, null],
+                [$dureeNuit, $tauxNuit, 'Nuit'],
+                [$dureeWeekend, $tauxWeekend, 'Weekend'],
+            ];
+            foreach ($categories as [$quantite, $taux, $description]) {
+                $total = self::arrondi_5_centimes($tarif * $quantite * ($taux ?? 1));
+                if ($total <= 0) {
+                    continue;
+                }
 
-            // Génération des écritures
-            if ($totalTarifStandard > 0) {
                 $ecritures[] = [
                     'tarif' => $tarif,
-                    'quantite' => $dureeTarifStandard,
-                    'taux' => null,
-                    'taux_description' => null,
-                    'total' => $totalTarifStandard,
+                    'quantite' => $quantite,
+                    'taux' => $taux,
+                    'taux_description' => $description,
+                    'total' => $total,
 
-                    'designation' => $designation,
+                    'designation' => $description === null ? $designation : "{$designation} - {$description}",
                     'date' => $intervention->date_debut,
                     'heure' => $intervention->heure_debut,
                     'type_unite_id' => $indemniteType->type_unite_id,
 
-                    'sapeur_id' => $sapeur_id,
-                    'compte_id' => $indemniteType->compte_id,
-                    'exercice_comptable_id' => $intervention->exercice_comptable_id,
-                    'intervention_id' => $intervention->id,
-                    'ecriture_categorie_id' => $indemniteType->ecriture_categorie_id,
-
-                    'decompte_id' => null,
-
-                    'module' => self::ECRITURE_MODULE_INTERVENTION,
-                    'type' => $indemniteType->type,
-                ];
-            }
-
-            if ($totalTarifNuit > 0) {
-                $ecritures[] = [
-                    'tarif' => $tarif,
-                    'quantite' => $dureeTarifNuit,
-                    'taux' => $tauxNuit,
-                    'taux_description' => 'Nuit',
-                    'total' => $totalTarifNuit,
-
-                    'designation' => $designation . " - Nuit",
-                    'date' => $intervention->date_debut,
-                    'heure' => $intervention->heure_debut,
-                    'type_unite_id' => $indemniteType->type_unite_id,
-
-                    'sapeur_id' => $sapeur_id,
-                    'compte_id' => $indemniteType->compte_id,
-                    'exercice_comptable_id' => $intervention->exercice_comptable_id,
-                    'intervention_id' => $intervention->id,
-                    'ecriture_categorie_id' => $indemniteType->ecriture_categorie_id,
-
-                    'decompte_id' => null,
-
-                    'module' => self::ECRITURE_MODULE_INTERVENTION,
-                    'type' => $indemniteType->type,
-                ];
-            }
-
-            if ($totalTarifWeekend > 0) {
-                $ecritures[] = [
-                    'tarif' => $tarif,
-                    'quantite' => $dureeTarifWeekend,
-                    'taux' => $tauxWeekend,
-                    'taux_description' => 'Weekend',
-                    'total' => $totalTarifWeekend,
-
-                    'designation' => $designation . " - Weekend",
-                    'date' => $intervention->date_debut,
-                    'heure' => $intervention->heure_debut,
-                    'type_unite_id' => $indemniteType->type_unite_id,
-
-                    'sapeur_id' => $sapeur_id,
+                    'sapeur_id' => $sapeurId,
                     'compte_id' => $indemniteType->compte_id,
                     'exercice_comptable_id' => $intervention->exercice_comptable_id,
                     'intervention_id' => $intervention->id,

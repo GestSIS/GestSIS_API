@@ -1258,4 +1258,183 @@ class ImputationInterventionTest extends TestCase
                 ]
             ]);
     }
+
+    /**
+     * Test imputation avec un taux nuit seul (22h-06h, traverse minuit) un week-end,
+     * et plusieurs présences pour le même sapeur
+     *
+     * Sans taux week-end, les nuits du samedi et du dimanche sont au taux nuit,
+     * et les heures de toutes les présences du sapeur sont cumulées par catégorie.
+     *
+     * Sapeur 1, deux présences :
+     * - samedi 20h - dimanche 8h → 4h standard (20h-22h, 6h-8h) + 8h nuit (22h-6h)
+     * - dimanche 21h-23h → 1h standard + 1h nuit
+     * Total : 5h standard = 150 CHF, 9h nuit × 1.25 = 337.50 CHF
+     *
+     * @return void
+     * @throws Exception
+     */
+    public function testImputationTauxNuitSeulWeekendPlusieursPresences()
+    {
+        $typeNuitId = IndemniteInterventionType::create([
+            'designation' => 'Type Nuit 22h-06h',
+            'tarif' => 30,
+            'tarif_min' => null,
+            'tarif_min_pour' => null,
+            'taux_weekend' => null,
+            'taux_nuit' => 1.25,
+            'debut' => '22:00',
+            'fin' => '06:00',
+            'compte_id' => 4,
+            'phase_id' => null,
+            'type_unite_id' => 2,
+            'ecriture_categorie_id' => 4,
+            'par_fonction' => false,
+            'type' => 1,
+            'tarif_pro_rata' => true,
+            'tarif_min_pro_rata' => false,
+        ])->id;
+
+        $intervention = Intervention::factory()->make();
+        $intervention->exercice_comptable_id = 1;
+        $intervention->date_debut = '2025-02-27';
+        $intervention->heure_debut = '12:00';
+        $intervention->date_fin = '2025-03-05';
+        $intervention->heure_fin = '12:00';
+        $id = $this->json('POST', '/api/v2/interventions', $intervention->toArray())->json('data.id');
+
+        $sapeurs = [
+            [
+                'sapeur_id' => $this->sapeurOneId,
+                'debut' => '2025-03-01 20:00',
+                'fin' => '2025-03-02 08:00',
+                'piquet' => 0
+            ],
+            [
+                'sapeur_id' => $this->sapeurOneId,
+                'debut' => '2025-03-02 21:00',
+                'fin' => '2025-03-02 23:00',
+                'piquet' => 0
+            ],
+        ];
+        $this->json('POST', "/api/v2/interventions/{$id}/sapeurs", ['sapeurs' => $sapeurs]);
+        $this->json('POST', "/api/v2/interventions/{$id}/valider");
+
+        $param = ["indemnite_intervention_type_id" => $typeNuitId];
+        $response = $this->json('POST', "/api/v2/imputation/intervention/$id", $param);
+
+        $response
+            ->assertStatus(200)
+            ->assertJsonCount(2, 'data.ecritures')
+            ->assertJson([
+                "data" => [
+                    'statut' => InterventionBusiness::INTERVENTION_STATUT_IMPUTE,
+                    'ecritures' => [
+                        [
+                            'total' => '150.00',
+                            'quantite' => '5.00',
+                            'taux' => null,
+                            'taux_description' => null,
+                            'sapeur_id' => $this->sapeurOneId,
+                        ],
+                        [
+                            'total' => '337.50',
+                            'quantite' => '9.00',
+                            'taux' => '1.25',
+                            'taux_description' => 'Nuit',
+                            'sapeur_id' => $this->sapeurOneId,
+                        ],
+                    ]
+                ]
+            ]);
+    }
+
+    /**
+     * Test imputation avec taux nuit (20h-08h) et week-end pour des présences
+     * commençant ou finissant pile à minuit
+     *
+     * - Sapeur 1: jeudi 18h - vendredi 0h → 2h standard = 60 CHF, 4h nuit = 150 CHF
+     * - Sapeur 2: vendredi 0h - samedi 0h → 12h standard = 360 CHF, 12h nuit = 450 CHF
+     * - Sapeur 3: dimanche 0h - lundi 0h → 24h week-end = 900 CHF
+     *
+     * @return void
+     * @throws Exception
+     */
+    public function testImputationTauxPresencesAMinuit()
+    {
+        $intervention = Intervention::factory()->make();
+        $intervention->exercice_comptable_id = 1;
+        $intervention->date_debut = '2025-02-27';
+        $intervention->heure_debut = '12:00';
+        $intervention->date_fin = '2025-03-05';
+        $intervention->heure_fin = '12:00';
+        $id = $this->json('POST', '/api/v2/interventions', $intervention->toArray())->json('data.id');
+
+        $sapeurs = [
+            [
+                'sapeur_id' => $this->sapeurOneId,
+                'debut' => '2025-02-27 18:00',
+                'fin' => '2025-02-28 00:00',
+                'piquet' => 0
+            ],
+            [
+                'sapeur_id' => $this->sapeurTwoId,
+                'debut' => '2025-02-28 00:00',
+                'fin' => '2025-03-01 00:00',
+                'piquet' => 0
+            ],
+            [
+                'sapeur_id' => $this->sapeurThreeId,
+                'debut' => '2025-03-02 00:00',
+                'fin' => '2025-03-03 00:00',
+                'piquet' => 0
+            ],
+        ];
+        $this->json('POST', "/api/v2/interventions/{$id}/sapeurs", ['sapeurs' => $sapeurs]);
+        $this->json('POST', "/api/v2/interventions/{$id}/valider");
+
+        $param = ["indemnite_intervention_type_id" => $this->indemniteTypeComplexId];
+        $response = $this->json('POST', "/api/v2/imputation/intervention/$id", $param);
+
+        $response
+            ->assertStatus(200)
+            ->assertJsonCount(5, 'data.ecritures')
+            ->assertJson([
+                "data" => [
+                    'statut' => InterventionBusiness::INTERVENTION_STATUT_IMPUTE,
+                    'ecritures' => [
+                        [
+                            'total' => '60.00',
+                            'quantite' => '2.00',
+                            'taux_description' => null,
+                            'sapeur_id' => $this->sapeurOneId,
+                        ],
+                        [
+                            'total' => '150.00',
+                            'quantite' => '4.00',
+                            'taux_description' => 'Nuit',
+                            'sapeur_id' => $this->sapeurOneId,
+                        ],
+                        [
+                            'total' => '360.00',
+                            'quantite' => '12.00',
+                            'taux_description' => null,
+                            'sapeur_id' => $this->sapeurTwoId,
+                        ],
+                        [
+                            'total' => '450.00',
+                            'quantite' => '12.00',
+                            'taux_description' => 'Nuit',
+                            'sapeur_id' => $this->sapeurTwoId,
+                        ],
+                        [
+                            'total' => '900.00',
+                            'quantite' => '24.00',
+                            'taux_description' => 'Weekend',
+                            'sapeur_id' => $this->sapeurThreeId,
+                        ],
+                    ]
+                ]
+            ]);
+    }
 }
