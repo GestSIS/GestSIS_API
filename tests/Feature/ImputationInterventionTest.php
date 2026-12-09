@@ -820,6 +820,77 @@ class ImputationInterventionTest extends TestCase
     }
 
     /**
+     * Test imputation sans tarif minimum pour un sapeur absent de la phase qui y donne droit
+     *
+     * Scénario (type simple : tarif min 40 CHF pour 1h en phase 1, puis 30 CHF/h) :
+     * - Phase 1 (par défaut) : début intervention, phase 2 : 11/01/2019 à 02h00
+     * - Sapeur 1 : 03h-06h = 3h en phase 2 uniquement → 3h × 30 = 90 CHF, sans tarif min
+     * - Sapeur 2 : 01h59-03h = 1 minute en phase 1 + 1h en phase 2 → 40 + 1h × 30 = 70 CHF
+     *
+     * @return void
+     * @throws Exception
+     */
+    public function testImputationTarifMinUniquementSiPresentDansPhase()
+    {
+        $intervention = Intervention::factory()->make();
+        $intervention->date_debut = '2019-01-10';
+        $intervention->heure_debut = '18:00';
+        $intervention->date_fin = '2019-01-11';
+        $intervention->heure_fin = '10:00';
+        $interventionId = $this->json('POST', '/api/v2/interventions', $intervention->toArray())->json('data.id');
+
+        $phases = [
+            [
+                'debut' => '2019-01-11 02:00',
+                'phase_type_id' => 2,
+                'intervention_id' => $interventionId,
+            ]
+        ];
+        $this->json('POST', "/api/v2/interventions/{$interventionId}/phases", ['phases' => $phases]);
+
+        $sapeurs = [
+            [
+                'sapeur_id' => $this->sapeurOneId,
+                'debut' => '2019-01-11 03:00',
+                'fin' => '2019-01-11 06:00',
+                'piquet' => 0
+            ],
+            [
+                'sapeur_id' => $this->sapeurTwoId,
+                'debut' => '2019-01-11 01:59',
+                'fin' => '2019-01-11 03:00',
+                'piquet' => 0
+            ],
+        ];
+        $this->json('POST', "/api/v2/interventions/{$interventionId}/sapeurs", ['sapeurs' => $sapeurs]);
+        $this->json('POST', "/api/v2/interventions/{$interventionId}/valider");
+
+        $param = ["indemnite_intervention_type_id" => $this->indemniteTypeSimpleId];
+        $response = $this->json('POST', "/api/v2/imputation/intervention/$interventionId", $param);
+
+        $response
+            ->assertStatus(200)
+            ->assertJsonCount(2, 'data.ecritures')
+            ->assertJson([
+                "data" => [
+                    'statut' => InterventionBusiness::INTERVENTION_STATUT_IMPUTE,
+                    'ecritures' => [
+                        [
+                            'total' => '90.00',
+                            'quantite' => '3.00',
+                            'sapeur_id' => $this->sapeurOneId,
+                        ],
+                        [
+                            'total' => '70.00',
+                            'quantite' => '1.02',
+                            'sapeur_id' => $this->sapeurTwoId,
+                        ],
+                    ]
+                ]
+            ]);
+    }
+
+    /**
      * Test imputation avec tarif minimum calculé au pro-rata
      * 
      * Vérifie que lorsque tarif_min_pro_rata = true, le tarif minimum

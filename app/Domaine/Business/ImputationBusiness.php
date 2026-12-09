@@ -706,109 +706,70 @@ class ImputationBusiness
 
     /**
      * Générer les écritures liés aux présences des sapeurs durant cette intervention
-     * 
-     * Décompose le temps de chaque sapeurs entre les différentes phases et applique le tarif minimum
+     *
+     * Décompose le temps de chaque sapeur entre la phase soumise au tarif minimum et les autres phases,
+     * puis applique le tarif minimum (sur au plus tarif_min_pour heures) et le tarif horaire sur le reste.
      */
-    private static function imputerInterventionTarifMin($intervention, $indemniteType)
+    private static function imputerInterventionTarifMin($intervention, $indemniteType): array
     {
-        // Grouper les présences par sapeurs
-        $sapeurs = [];
-        foreach ($intervention->presences as $presence) {
-            $sapeurs[$presence->sapeur_id] ??= [];
-            $sapeurs[$presence->sapeur_id][] = $presence;
-        }
+        $designation = self::designationIntervention($intervention);
 
-        $phases = collect($intervention->phases)->sortByDesc('debut');
-
-        $dureeTarifMin = [];
-        $dureeNonTarifMin = [];
-
-        $indemnite_phase_id = $indemniteType->phase_id;
-
-        // Sépare les période de chaque sapeur entre les différentes phases
-        foreach ($sapeurs as $sapeurId => $presences) {
-            $dureeTarifMinSapeur = 0;
-            $dureeNonTarifMinSapeur = 0;
-            foreach ($presences as $periode) {
-                $debut = Carbon::parse($periode->debut);
-                $fin = Carbon::parse($periode->fin);
-
-                // Parcourir toutes les phases pour découper la période complète
-                foreach ($phases as $phase) {
-                    if ($debut->gte($fin)) {
-                        // Plus de temps restant dans cette période
-                        break;
-                    }
-
-                    $phaseDebut = $phase->debut !== null ? Carbon::parse($phase->debut) : null;
-
-                    // Si la phase commence après la fin de cette période, passer à la phase suivante
-                    if ($phaseDebut !== null && $phaseDebut->gte($fin)) {
-                        continue;
-                    }
-
-                    // Déterminer le début effectif de ce segment
-                    $segmentDebut = $phaseDebut !== null ? $phaseDebut->max($debut) : $debut;
-
-                    // Calculer la durée de ce segment
-                    $duree = $segmentDebut->diffInMinutes($fin) / 60;
-
-                    // Avancer le pointeur de début pour le prochain segment
-                    $fin = $segmentDebut;
-
-                    // Totalité des périodes restantes pour cette phase
-                    if ($indemnite_phase_id === null || $indemnite_phase_id === 0 || $phase->phase_type_id === $indemnite_phase_id) {
-                        $dureeTarifMinSapeur += $duree;
-                    } else {
-                        $dureeNonTarifMinSapeur += $duree;
-                    }
-                }
-            }
-            $dureeTarifMin[$sapeurId] = $dureeTarifMinSapeur;
-            $dureeNonTarifMin[$sapeurId] = $dureeNonTarifMinSapeur;
-        }
-
-        // Récupération du type de frais
         $tarif = floatval($indemniteType->tarif);
         $tarifMin = floatval($indemniteType->tarif_min ?? $indemniteType->tarif);
         $tarifMinPour = floatval($indemniteType->tarif_min_pour ?? 1.0);
-        $designation = self::designationIntervention($intervention);
+        // Sans phase configurée (null ou 0), toutes les phases sont soumises au tarif minimum
+        $phaseTarifMinId = $indemniteType->phase_id ?: null;
+
+        // De la plus récente à la plus ancienne : une phase dure jusqu'au début de la suivante
+        $phases = collect($intervention->phases)->sortByDesc('debut');
 
         $ecritures = [];
-        foreach ($dureeTarifMin as $sapeurId => $dureeTarifMinSapeur) {
-            // Duree sans tarif min
-            $dureeNonTarifMinSapeur = $dureeNonTarifMin[$sapeurId];
+        foreach ($intervention->presences->groupBy('sapeur_id') as $sapeurId => $presences) {
+            // Durées calculées en heures
+            $dureeTarifMin = 0;
+            $dureeAutresPhases = 0;
 
-            $total = 0;
-            $dureeTotal = $dureeNonTarifMinSapeur + $dureeTarifMinSapeur;
+            foreach ($presences as $presence) {
+                $start = Carbon::parse($presence->debut);
+                $end = Carbon::parse($presence->fin);
 
-            // Calcul du nombre d'heures effectives en tarif min
-            if ($dureeTarifMinSapeur > $tarifMinPour) {
-                if ($indemniteType->tarif_pro_rata) {
-                    $dureeNonTarifMinSapeur += $dureeTarifMinSapeur - $tarifMinPour;
-                } else {
-                    // Arrondir à l'heure inférieure les heures excédentaires
-                    $heuresExcedentaires = $dureeTarifMinSapeur - $tarifMinPour;
-                    $dureeNonTarifMinSapeur += floor($heuresExcedentaires);
+                // Découpe la présence phase par phase, en partant de la fin
+                foreach ($phases as $phase) {
+                    if ($start >= $end) {
+                        break;
+                    }
+
+                    $segmentStart = $phase->debut === null ? $start : Carbon::parse($phase->debut)->max($start);
+                    if ($segmentStart >= $end) {
+                        // La phase commence après la fin de la présence
+                        continue;
+                    }
+
+                    $hours = $segmentStart->diffInMinutes($end) / 60;
+                    if ($phaseTarifMinId === null || $phase->phase_type_id === $phaseTarifMinId) {
+                        $dureeTarifMin += $hours;
+                    } else {
+                        $dureeAutresPhases += $hours;
+                    }
+                    $end = $segmentStart;
                 }
-                $dureeTarifMinSapeur = $tarifMinPour;
             }
 
-            // Calcul du tarif min au pro-rata ou pas dans le cas ou la duree effective est plus petite que la duree min
-            if ($indemniteType->tarif_min_pro_rata && $tarifMinPour > 0) {
-                $total += $tarifMin / $tarifMinPour * $dureeTarifMinSapeur;
-            } else {
-                $total += $tarifMin;
-            }
-            $total += $tarif * $dureeNonTarifMinSapeur;
-
-            $total = self::arrondi_5_centimes($total);
+            // Le tarif minimum couvre au plus tarif_min_pour heures, l'excédent passe au tarif horaire
+            $extraHours = max($dureeTarifMin - $tarifMinPour, 0);
+            $dureeTarif = $dureeAutresPhases + ($indemniteType->tarif_pro_rata ? $extraHours : floor($extraHours));
+            // Pas de tarif minimum sans présence dans une phase qui y donne droit
+            $totalTarifMin = match (true) {
+                $dureeTarifMin <= 0 => 0,
+                $indemniteType->tarif_min_pro_rata && $tarifMinPour > 0 => $tarifMin / $tarifMinPour * min($dureeTarifMin, $tarifMinPour),
+                default => $tarifMin,
+            };
 
             $ecritures[] = [
                 'tarif' => $tarif,
                 'tarif_pro_rata' => $indemniteType->tarif_pro_rata,
-                'quantite' => $dureeTotal,
-                'total' => $total,
+                'quantite' => $dureeTarifMin + $dureeAutresPhases,
+                'total' => self::arrondi_5_centimes($totalTarifMin + $tarif * $dureeTarif),
                 'tarif_min' => $tarifMin,
                 'tarif_min_pour' => $tarifMinPour,
                 'tarif_min_pro_rata' => $indemniteType->tarif_min_pro_rata,
