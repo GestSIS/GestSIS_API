@@ -32,6 +32,7 @@ use App\Application\Typst\TypstTemplate;
 use App\Application\Typst\TypstToPdfGenerator;
 use App\Models\Exercice;
 use App\Models\TypeUnite;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -39,6 +40,48 @@ use Illuminate\Support\Facades\DB;
  */
 class PaiementBusiness
 {
+    // Totaux d'un sapeur pour un décompte : montants à percevoir (écritures du décompte)
+    // et déjà perçus (décomptes précédents de l'exercice comptable)
+    private const TOTAUX_VIDES = [
+        "solde_a_percevoir" => 0.0,
+        "indemnite_a_percevoir" => 0.0,
+        "frais_forfaitaire_a_percevoir" => 0.0,
+        "frais_effectif_a_percevoir" => 0.0,
+        "avs_ac_a_cotiser" => 0.0,
+        "solde_percue" => 0.0,
+        "indemnite_percue" => 0.0,
+        "avs_ac_cotise" => 0.0,
+        "autre" => 0.0,
+    ];
+
+    // Total alimenté par chaque catégorie d'imposition, les autres catégories vont dans "autre"
+    private const TOTAL_PAR_CATEGORIE = [
+        ImputationBusiness::ECRITURE_CATEGORIE_IMPOSITION_SOLDE => 'solde_a_percevoir',
+        ImputationBusiness::ECRITURE_CATEGORIE_IMPOSITION_INDEMNITE => 'indemnite_a_percevoir',
+        ImputationBusiness::ECRITURE_CATEGORIE_IMPOSITION_FRAIS_FORFAITAIRE => 'frais_forfaitaire_a_percevoir',
+        ImputationBusiness::ECRITURE_CATEGORIE_IMPOSITION_FRAIS_EFFECTIF => 'frais_effectif_a_percevoir',
+    ];
+
+    // Montants donnant lieu à un paiement s'ils ne sont pas nuls
+    private const MONTANTS_PAIEMENT = [
+        'solde_a_percevoir',
+        'indemnite_a_percevoir',
+        'frais_forfaitaire_a_percevoir',
+        'frais_effectif_a_percevoir',
+        'avs_ac_a_cotiser',
+        'autre',
+    ];
+
+    // Module des écritures reprises par le décompte annuel, selon la sélection
+    private const MODULE_PAR_SELECTION = [
+        'ecrituresExercice' => ImputationBusiness::ECRITURE_MODULE_EXERCICE,
+        'ecrituresIntervention' => ImputationBusiness::ECRITURE_MODULE_INTERVENTION,
+        'ecrituresCours' => ImputationBusiness::ECRITURE_MODULE_COURS,
+        'ecrituresDivers' => ImputationBusiness::ECRITURE_MODULE_DIVERS,
+        'ecrituresAnnuel' => ImputationBusiness::ECRITURE_MODULE_FRAIS_INDEMNITE_ANNUEL,
+        'ecrituresAmende' => ImputationBusiness::ECRITURE_MODULE_AMENDE,
+        'ecrituresTravail' => ImputationBusiness::ECRITURE_MODULE_FICHE_TRAVAIL,
+    ];
 
     public static function controlerStatusExerciceComptable(int $exerciceComptableId)
     {
@@ -46,16 +89,13 @@ class PaiementBusiness
     }
 
     /**
-     * creer un décompte
-     * 
+     * Créer un décompte payant les écritures données qui ne sont pas encore dans un décompte
+     *
+     * @param iterable<int, Ecriture> $ecritures écritures à payer
      * @param string $designation nom du décompte
-     * @param int $exerciceComptableId id de l'exercice comptable pour lequel créer les paiements
-     * @param float $taux_avs taux avs payé par le sapeur
-     * @param float $taux_ac taux ac payé par le sapeur
-     * @param boolean $deduction true si les déduction doivent être faites sur ce paiement
-     * @param float $franchiseAvs montant imposable minimum pour l'avs
-     * @param float $franchiseImposition montant minimum pour que la solde soit imposable
-     * 
+     * @param int $exerciceComptableId id de l'exercice comptable du décompte
+     * @param boolean $deduction true si les déductions AVS/AC doivent être faites sur ce paiement
+     *
      * @return Decompte décompte créé
      */
     public static function creerDecompte($ecritures, $designation, $exerciceComptableId, $date, $deduction)
@@ -86,78 +126,33 @@ class PaiementBusiness
         $decompte->total = 0;
         $decompte->save();
 
+        // Totaux par sapeur des écritures pas encore payées
+        $ecrituresAPayer = collect($ecritures)->whereNull('decompte_id');
         $totaux = [];
-        // faire les totaux par sapeurs
-        foreach ($ecritures as $ecriture) {
-            // ne pas ajouter une écriture déja payé
-            if ($ecriture->decompte_id === null) {
-                if (!array_key_exists($ecriture->sapeur_id, $totaux)) {
-                    $totaux[$ecriture->sapeur_id] = [
-                        "solde_a_percevoir" => 0.0,
-                        "indemnite_a_percevoir" => 0.0,
-                        "frais_forfaitaire_a_percevoir" => 0.0,
-                        "frais_effectif_a_percevoir" => 0.0,
-                        "avs_ac_a_cotiser" => 0.0,
-                        "solde_percue" => 0.0,
-                        "indemnite_percue" => 0.0,
-                        "avs_ac_cotise" => 0.0,
-                        "autre" => 0.0,
-                    ];
-                }
-
-                switch ($ecriture->type) {
-                    case ImputationBusiness::ECRITURE_CATEGORIE_IMPOSITION_SOLDE:
-                        $totaux[$ecriture->sapeur_id]['solde_a_percevoir'] += $ecriture->total;
-                        break;
-                    case ImputationBusiness::ECRITURE_CATEGORIE_IMPOSITION_INDEMNITE:
-                        $totaux[$ecriture->sapeur_id]['indemnite_a_percevoir'] += $ecriture->total;
-                        break;
-                    case ImputationBusiness::ECRITURE_CATEGORIE_IMPOSITION_FRAIS_FORFAITAIRE:
-                        $totaux[$ecriture->sapeur_id]['frais_forfaitaire_a_percevoir'] += $ecriture->total;
-                        break;
-                    case ImputationBusiness::ECRITURE_CATEGORIE_IMPOSITION_FRAIS_EFFECTIF:
-                        $totaux[$ecriture->sapeur_id]['frais_effectif_a_percevoir'] += $ecriture->total;
-                        break;
-                    case ImputationBusiness::ECRITURE_CATEGORIE_IMPOSITION_AUTRE:
-                    default:
-                        // Tous les montants sont positifs, produit/charges défini par le compte
-                        $compte = $indexedCompte[$ecriture->compte_id];
-                        $total = $ecriture->total;
-                        if ($compte->produit) {
-                            $total = -$total;
-                        }
-                        $totaux[$ecriture->sapeur_id]['autre'] += $total;
-                        break;
-                }
-
-                // $ecriture->date_paiement = $date;
-                $ecriture->decompte_id = $decompte->id;
-                $ecriture->save();
+        foreach ($ecrituresAPayer as $ecriture) {
+            $totaux[$ecriture->sapeur_id] ??= self::TOTAUX_VIDES;
+            $categorie = self::TOTAL_PAR_CATEGORIE[$ecriture->type] ?? null;
+            if ($categorie !== null) {
+                $totaux[$ecriture->sapeur_id][$categorie] += $ecriture->total;
+            } else {
+                // Tous les montants sont positifs, produit/charges défini par le compte
+                $totaux[$ecriture->sapeur_id]['autre'] += $indexedCompte[$ecriture->compte_id]->produit ? -$ecriture->total : $ecriture->total;
             }
         }
 
+        Ecriture::whereIn('id', $ecrituresAPayer->pluck('id'))->update(['decompte_id' => $decompte->id]);
+        // Les écritures reçues sont aussi marquées payées, pour qu'un nouveau décompte avec la même liste ne les reprenne pas
+        $ecrituresAPayer->each(fn($ecriture) => $ecriture->decompte_id = $decompte->id);
+
         // Déductions
         if ($deduction) {
-            // Chargement des anciens décomptes pour tenir compte des montants déjà perçus
-            foreach (Decompte::where('exercice_comptable_id', $exerciceComptableId)->with('paiements')->get() as $d) {
-                foreach ($d->paiements as $p) {
-                    if (!array_key_exists($p->sapeur_id, $totaux)) {
-                        $totaux[$p->sapeur_id] = [
-                            "solde_a_percevoir" => 0.0,
-                            "indemnite_a_percevoir" => 0.0,
-                            "frais_forfaitaire_a_percevoir" => 0.0,
-                            "frais_effectif_a_percevoir" => 0.0,
-                            "avs_ac_a_cotiser" => 0.0,
-                            "solde_percue" => 0.0,
-                            "indemnite_percue" => 0.0,
-                            "avs_ac_cotise" => 0.0,
-                            "autre" => 0.0,
-                        ];
-                    }
-                    $totaux[$p->sapeur_id]['solde_percue'] += $p->solde;
-                    $totaux[$p->sapeur_id]['indemnite_percue'] += $p->indemnite;
-                    $totaux[$p->sapeur_id]['avs_ac_cotise'] += $p->avs_ac;
-                }
+            // Montants déjà perçus dans les décomptes de l'exercice comptable
+            $paiementsPrecedents = Decompte::where('exercice_comptable_id', $exerciceComptableId)->with('paiements')->get()->flatMap->paiements;
+            foreach ($paiementsPrecedents as $paiement) {
+                $totaux[$paiement->sapeur_id] ??= self::TOTAUX_VIDES;
+                $totaux[$paiement->sapeur_id]['solde_percue'] += $paiement->solde;
+                $totaux[$paiement->sapeur_id]['indemnite_percue'] += $paiement->indemnite;
+                $totaux[$paiement->sapeur_id]['avs_ac_cotise'] += $paiement->avs_ac;
             }
 
             // Calcul du taux d'imposition
@@ -190,17 +185,6 @@ class PaiementBusiness
             }
         }
 
-        // Calcul du total à payer pour chaque sapeur
-        foreach ($totaux as $key => $total) {
-            $totaux[$key]['total_final'] =
-                $total['solde_a_percevoir'] +
-                $total['indemnite_a_percevoir'] +
-                $total['frais_forfaitaire_a_percevoir'] +
-                $total['frais_effectif_a_percevoir'] -
-                $total['avs_ac_a_cotiser'] +
-                $total['autre'];
-        }
-
         $now = Carbon::now();
         $paiements = [];
         $ecritureAvsAc = [];
@@ -229,14 +213,15 @@ class PaiementBusiness
 
         // Création paiements
         foreach ($totaux as $key => $total) {
-            if (
-                round($total['solde_a_percevoir'], 2) !== 0.0 ||
-                round($total['indemnite_a_percevoir'], 2) !== 0.0 ||
-                round($total['frais_forfaitaire_a_percevoir'], 2) !== 0.0 ||
-                round($total['frais_effectif_a_percevoir'], 2) !== 0.0 ||
-                round($total['avs_ac_a_cotiser'], 2) !== 0.0 ||
-                round($total['autre'], 2) !== 0.0
-            ) {
+            $hasMontant = collect(self::MONTANTS_PAIEMENT)->contains(fn($montant) => round($total[$montant], 2) !== 0.0);
+            if ($hasMontant) {
+                $totalFinal = $total['solde_a_percevoir']
+                    + $total['indemnite_a_percevoir']
+                    + $total['frais_forfaitaire_a_percevoir']
+                    + $total['frais_effectif_a_percevoir']
+                    - $total['avs_ac_a_cotiser']
+                    + $total['autre'];
+
                 $paiements[] = [
                     'decompte_id' => $decompte->id,
                     'solde' => $total['solde_a_percevoir'],
@@ -245,18 +230,18 @@ class PaiementBusiness
                     'frais_effectif' => $total['frais_effectif_a_percevoir'],
                     'avs_ac' => $total['avs_ac_a_cotiser'],
                     'autre' => $total['autre'],
-                    'total' => $total['total_final'],
+                    'total' => $totalFinal,
                     'sapeur_id' => $key,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
 
                 // Maj décompte
-                $decompte->total += $total['total_final'];
-                if ($total['total_final'] > 0) {
-                    $decompte->a_payer_total += $total['total_final'];
+                $decompte->total += $totalFinal;
+                if ($totalFinal > 0) {
+                    $decompte->a_payer_total += $totalFinal;
                 } else {
-                    $decompte->a_facturer_total += $total['total_final'];
+                    $decompte->a_facturer_total += $totalFinal;
                 }
 
                 // Génération écriture AVS/AC pour le sapeur
@@ -412,36 +397,10 @@ class PaiementBusiness
 
     public static function certificatSalaire($exerciceComptableId, $affichageFrais = false)
     {
-        // Calcul des totaux
         $exerciceComptable = ExerciceComptable::find($exerciceComptableId);
-        $sisParam = SisParam::with(['sapeur', 'localite'])->first();
-        if ($sisParam === null) {
-            throw new ArrayException([], "Paramètres global du SIS non configuré");
-        }
-        $avsParam = AvsParam::first();
-        if ($avsParam === null) {
-            throw new ArrayException([], "Paramètres de l'AVS non configuré");
-        }
+        [$sisParam, $avsParam] = self::parametresCertificat();
+        $totaux = self::totauxPaiements($exerciceComptableId);
 
-        $totaux = [];
-        foreach (Decompte::where('exercice_comptable_id', $exerciceComptableId)->with('paiements')->get() as $d) {
-            foreach ($d->paiements as $p) {
-                if (!array_key_exists($p->sapeur_id, $totaux)) {
-                    $totaux[$p->sapeur_id] = [
-                        "solde" => 0,
-                        "indemnite" => 0,
-                        "avs_ac" => 0,
-                        "frais_effectif" => 0,
-                        "frais_forfaitaire" => 0,
-                    ];
-                }
-                $totaux[$p->sapeur_id]['solde'] += $p->solde;
-                $totaux[$p->sapeur_id]['indemnite'] += $p->indemnite;
-                $totaux[$p->sapeur_id]['avs_ac'] += $p->avs_ac;
-                $totaux[$p->sapeur_id]['frais_effectif'] += $p->frais_effectif;
-                $totaux[$p->sapeur_id]['frais_forfaitaire'] += $p->frais_forfaitaire;
-            }
-        }
         $directory = (new TemporaryDirectory())->create();
         // Utilise https://github.com/mikehaertl/php-pdftk
         $merged = new Pdf(null, config('pdftk.config'));
@@ -492,14 +451,7 @@ class PaiementBusiness
     public static function certificatSalaireSapeur(int $exerciceComptableId, int $sapeurId, bool $affichageFrais = false)
     {
         $exerciceComptable = ExerciceComptable::find($exerciceComptableId);
-        $sisParam = SisParam::with(['sapeur', 'localite'])->first();
-        if ($sisParam == null) {
-            throw new ArrayException([], "Paramètres global du SIS non configuré");
-        }
-        $avsParam = AvsParam::first();
-        if ($avsParam == null) {
-            throw new ArrayException([], "Paramètres de l'AVS non configuré");
-        }
+        [$sisParam, $avsParam] = self::parametresCertificat();
 
         $total = self::totauxPaiementsSapeur($exerciceComptableId, $sapeurId);
 
@@ -514,31 +466,56 @@ class PaiementBusiness
      */
     public static function totauxPaiementsSapeur(int $exerciceComptableId, int $sapeurId): array
     {
-        $decomptes = Decompte::where('exercice_comptable_id', $exerciceComptableId)->with('paiements')->get();
-        if ($decomptes->isEmpty()) {
+        if (!Decompte::where('exercice_comptable_id', $exerciceComptableId)->exists()) {
             throw new ArrayException([], "Impossible de générer le certificat de salaire, aucun décompte trouvé !");
         }
 
-        $total = [
+        return self::totauxPaiements($exerciceComptableId)[$sapeurId] ?? [
             'solde' => 0.0,
             'indemnite' => 0.0,
             'avs_ac' => 0.0,
             'frais_effectif' => 0.0,
             'frais_forfaitaire' => 0.0,
         ];
-        foreach ($decomptes as $d) {
-            foreach ($d->paiements as $p) {
-                if ($p->sapeur_id === $sapeurId) {
-                    $total['solde'] += $p->solde;
-                    $total['indemnite'] += $p->indemnite;
-                    $total['avs_ac'] += $p->avs_ac;
-                    $total['frais_effectif'] += $p->frais_effectif;
-                    $total['frais_forfaitaire'] += $p->frais_forfaitaire;
-                }
-            }
+    }
+
+    /**
+     * Totaux des paiements de l'exercice comptable, par sapeur
+     *
+     * @return array<int, array{solde: float, indemnite: float, avs_ac: float, frais_effectif: float, frais_forfaitaire: float}>
+     */
+    private static function totauxPaiements(int $exerciceComptableId): array
+    {
+        return Paiement::whereIn('decompte_id', Decompte::where('exercice_comptable_id', $exerciceComptableId)->select('id'))
+            ->get()
+            ->groupBy('sapeur_id')
+            ->map(fn($paiements) => [
+                'solde' => (float) $paiements->sum('solde'),
+                'indemnite' => (float) $paiements->sum('indemnite'),
+                'avs_ac' => (float) $paiements->sum('avs_ac'),
+                'frais_effectif' => (float) $paiements->sum('frais_effectif'),
+                'frais_forfaitaire' => (float) $paiements->sum('frais_forfaitaire'),
+            ])
+            ->all();
+    }
+
+    /**
+     * Paramètres du SIS et de l'AVS nécessaires aux certificats de salaire
+     *
+     * @return array{0: SisParam, 1: AvsParam}
+     */
+    private static function parametresCertificat(): array
+    {
+        $sisParam = SisParam::with(['sapeur', 'localite'])->first();
+        if ($sisParam === null) {
+            throw new ArrayException([], "Paramètres global du SIS non configuré");
+        }
+        $avsParam = AvsParam::first();
+        if ($avsParam === null) {
+            throw new ArrayException([], "Paramètres de l'AVS non configuré");
         }
 
-        return $total;
+        return [$sisParam, $avsParam];
     }
 
     /**
@@ -586,26 +563,16 @@ class PaiementBusiness
             $fields["13-2-3-2"] = round($total['frais_forfaitaire']);
         }
 
-        $pdf = new Pdf(resource_path('certificatSalaire.pdf'), config('pdftk.config'));
-
-        if ($dossier !== null) {
-            $path = $dossier . "/" . $sapeur->id . ".pdf";
-            $result = $pdf->fillForm($fields)
-                ->needAppearances()
-                ->saveAs($path);
-            if ($result === false) {
-                throw new ArrayException(['error' => $pdf->getError()], "Une erreur est survenue durant la génération du certificat de salaire.");
-            }
-            return $path;
-        } else {
-            $result = $pdf->fillForm($fields)
-                ->needAppearances()
-                ->toString();
-            if ($result === false) {
-                throw new ArrayException(['error' => $pdf->getError()], "Une erreur est survenue durant la génération du certificat de salaire.");
-            }
-            return $result;
+        $pdf = (new Pdf(resource_path('certificatSalaire.pdf'), config('pdftk.config')))
+            ->fillForm($fields)
+            ->needAppearances();
+        $path = $dossier === null ? null : $dossier . "/" . $sapeur->id . ".pdf";
+        $result = $path === null ? $pdf->toString() : $pdf->saveAs($path);
+        if ($result === false) {
+            throw new ArrayException(['error' => $pdf->getError()], "Une erreur est survenue durant la génération du certificat de salaire.");
         }
+
+        return $path ?? $result;
     }
 
     /**
@@ -627,28 +594,10 @@ class PaiementBusiness
         }
 
         $deduction = true;
-        $modules = [];
-        if ($selection['ecrituresExercice']) {
-            $modules[] = ImputationBusiness::ECRITURE_MODULE_EXERCICE;
-        }
-        if ($selection['ecrituresIntervention']) {
-            $modules[] = ImputationBusiness::ECRITURE_MODULE_INTERVENTION;
-        }
-        if ($selection['ecrituresCours']) {
-            $modules[] = ImputationBusiness::ECRITURE_MODULE_COURS;
-        }
-        if ($selection['ecrituresDivers']) {
-            $modules[] = ImputationBusiness::ECRITURE_MODULE_DIVERS;
-        }
-        if ($selection['ecrituresAnnuel']) {
-            $modules[] = ImputationBusiness::ECRITURE_MODULE_FRAIS_INDEMNITE_ANNUEL;
-        }
-        if ($selection['ecrituresAmende']) {
-            $modules[] = ImputationBusiness::ECRITURE_MODULE_AMENDE;
-        }
-        if ($selection['ecrituresTravail']) {
-            $modules[] = ImputationBusiness::ECRITURE_MODULE_FICHE_TRAVAIL;
-        }
+        $modules = collect(self::MODULE_PAR_SELECTION)
+            ->filter(fn($module, $cle) => $selection[$cle])
+            ->values()
+            ->all();
 
         $ecrituresRequest = Ecriture::whereNull('decompte_id')
             ->where('exercice_comptable_id', $exerciceComptableId)
@@ -740,27 +689,9 @@ class PaiementBusiness
 
     public static function impressionDecompteSapeur($decompteId, $sapeurId, string $sisKey)
     {
-        $ecritures = DB::table('ecritures')
+        $ecritures = self::printableEcrituresQuery()
             ->where('ecritures.sapeur_id', $sapeurId)
             ->where('ecritures.decompte_id', $decompteId)
-            ->join('sapeurs', 'ecritures.sapeur_id', '=', 'sapeurs.id')
-            ->join('ecriture_categories', 'ecritures.ecriture_categorie_id', '=', 'ecriture_categories.id')
-            ->join('type_unites', 'ecritures.type_unite_id', '=', 'type_unites.id')
-            ->join('civilites', 'sapeurs.civilite_id', '=', 'civilites.id')
-            ->select(
-                'ecritures.*',
-                DB::raw('CONCAT(sapeurs.nom, " ", sapeurs.prenom) as sapeur'),
-                'sapeurs.iban',
-                'ecriture_categories.tri',
-                'ecriture_categories.designation AS categorie',
-                'type_unites.abreviation as unite',
-                'civilites.forme_politesse as civilite'
-            )
-            ->orderBy('sapeur')
-            ->orderBy('ecriture_categories.tri', 'ASC')
-            ->orderBy('ecritures.module', 'ASC')
-            ->orderBy('ecritures.date')
-            ->orderBy('ecritures.heure')
             ->get();
 
         if ($ecritures->isEmpty()) {
@@ -772,26 +703,8 @@ class PaiementBusiness
 
     public static function impressionDecompteParSapeur($decompteId, string $sisKey)
     {
-        $ecritures = DB::table('ecritures')
-            ->join('sapeurs', 'ecritures.sapeur_id', '=', 'sapeurs.id')
-            ->join('ecriture_categories', 'ecritures.ecriture_categorie_id', '=', 'ecriture_categories.id')
-            ->join('type_unites', 'ecritures.type_unite_id', '=', 'type_unites.id')
-            ->join('civilites', 'sapeurs.civilite_id', '=', 'civilites.id')
+        $ecritures = self::printableEcrituresQuery()
             ->where('ecritures.decompte_id', $decompteId)
-            ->select(
-                'ecritures.*',
-                DB::raw('CONCAT(sapeurs.nom, " ", sapeurs.prenom) as sapeur'),
-                'sapeurs.iban',
-                'ecriture_categories.tri',
-                'ecriture_categories.designation AS categorie',
-                'type_unites.abreviation as unite',
-                'civilites.forme_politesse as civilite'
-            )
-            ->orderBy('sapeur')
-            ->orderBy('ecriture_categories.tri', 'ASC')
-            ->orderBy('ecritures.module', 'ASC')
-            ->orderBy('ecritures.date')
-            ->orderBy('ecritures.heure')
             ->get();
 
         if ($ecritures->isEmpty()) {
@@ -803,27 +716,10 @@ class PaiementBusiness
 
     public static function impressionResumePourSapeur(int $exerciceComptableId, int $sapeurId, string $sisKey)
     {
-        $ecritures = DB::table('ecritures')
-            ->join('sapeurs', 'ecritures.sapeur_id', '=', 'sapeurs.id')
-            ->join('ecriture_categories', 'ecritures.ecriture_categorie_id', '=', 'ecriture_categories.id')
-            ->join('type_unites', 'ecritures.type_unite_id', '=', 'type_unites.id')
-            ->join('civilites', 'sapeurs.civilite_id', '=', 'civilites.id')
+        $ecritures = self::printableEcrituresQuery()
             ->join('decomptes', 'ecritures.decompte_id', '=', 'decomptes.id')
             ->where('decomptes.exercice_comptable_id', $exerciceComptableId)
             ->where('sapeurs.id', $sapeurId)
-            ->select(
-                'ecritures.*',
-                DB::raw('CONCAT(sapeurs.nom, " ", sapeurs.prenom) as sapeur'),
-                'sapeurs.iban',
-                'ecriture_categories.tri',
-                'ecriture_categories.designation AS categorie',
-                'type_unites.abreviation as unite',
-                'civilites.forme_politesse as civilite'
-            )
-            ->orderBy('ecriture_categories.tri', 'ASC')
-            ->orderBy('ecritures.module', 'ASC')
-            ->orderBy('ecritures.date')
-            ->orderBy('ecritures.heure')
             ->get();
 
         if ($ecritures->isEmpty()) {
@@ -835,13 +731,29 @@ class PaiementBusiness
 
     public static function impressionResumeParSapeur(int $exerciceComptableId, string $sisKey)
     {
-        $ecritures = DB::table('ecritures')
+        $ecritures = self::printableEcrituresQuery()
+            ->join('decomptes', 'ecritures.decompte_id', '=', 'decomptes.id')
+            ->where('decomptes.exercice_comptable_id', '=', $exerciceComptableId)
+            ->get();
+
+        if ($ecritures->isEmpty()) {
+            throw new ArrayException([], "Aucun frais décompté sur cet exercice comptable : le résumé ne reprend que les écritures incluses dans un décompte.");
+        }
+
+        return self::printResumeSapeur($exerciceComptableId, $ecritures, $sisKey);
+    }
+
+    /**
+     * Écritures avec le sapeur, la catégorie, l'unité et la civilité, triées pour l'impression
+     * par sapeur, catégorie, module, date et heure
+     */
+    private static function printableEcrituresQuery(): Builder
+    {
+        return DB::table('ecritures')
             ->join('sapeurs', 'ecritures.sapeur_id', '=', 'sapeurs.id')
             ->join('ecriture_categories', 'ecritures.ecriture_categorie_id', '=', 'ecriture_categories.id')
             ->join('type_unites', 'ecritures.type_unite_id', '=', 'type_unites.id')
             ->join('civilites', 'sapeurs.civilite_id', '=', 'civilites.id')
-            ->join('decomptes', 'ecritures.decompte_id', '=', 'decomptes.id')
-            ->where('decomptes.exercice_comptable_id', '=', $exerciceComptableId)
             ->select(
                 'ecritures.*',
                 DB::raw('CONCAT(sapeurs.nom, " ", sapeurs.prenom) as sapeur'),
@@ -855,14 +767,7 @@ class PaiementBusiness
             ->orderBy('ecriture_categories.tri', 'ASC')
             ->orderBy('ecritures.module', 'ASC')
             ->orderBy('ecritures.date')
-            ->orderBy('ecritures.heure')
-            ->get();
-
-        if ($ecritures->isEmpty()) {
-            throw new ArrayException([], "Aucun frais décompté sur cet exercice comptable : le résumé ne reprend que les écritures incluses dans un décompte.");
-        }
-
-        return self::printResumeSapeur($exerciceComptableId, $ecritures, $sisKey);
+            ->orderBy('ecritures.heure');
     }
 
     private static function printResumeSapeur(int $exerciceComptableId, $ecritures, string $sisKey)
