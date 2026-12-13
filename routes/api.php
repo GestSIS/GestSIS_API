@@ -155,6 +155,7 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, JwtTokenVali
     Route::get('sis-localites-tous', [AdminController::class, 'sisLocalites']);
     Route::get('sis-communes-tous', [AdminController::class, 'sisCommunes']);
     Route::get('sis-params-tous', [AdminController::class, 'sisParams']);
+    Route::get('sis-stockage-tous', [AdminController::class, 'sisStockage']);
 });
 
 // Routes sapeur, tous SIS confondus (pas de Sis-Key : le contrôleur boucle sur les SIS du sapeur connecté)

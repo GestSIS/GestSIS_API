@@ -2,6 +2,7 @@
 
 namespace App\Application\Http\Controllers;
 
+use App\Domaine\Business\StockageBusiness;
 use App\Models\LocaliteSis;
 use App\Models\SisContact;
 use App\Models\SisParam;
@@ -22,5 +23,10 @@ class AdminController extends Controller
     public function sisLocalites()
     {
         return response()->json(['data' => Sis::each(fn () => LocaliteSis::with('localite')->get())]);
+    }
+
+    public function sisStockage()
+    {
+        return response()->json(['data' => Sis::each(fn (string $sisKey) => StockageBusiness::usage($sisKey))]);
     }
 }
