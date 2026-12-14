@@ -17,7 +17,6 @@ use App\Models\InterventionMateriel;
 use App\Models\Jalon;
 use App\Models\InterventionSapeur;
 use App\Models\InterventionVehicule;
-use App\Models\Materiel;
 use App\Models\Mission;
 use App\Models\Phase;
 use App\Models\Quittance;
@@ -187,11 +186,7 @@ class InterventionBusiness
         $newIntervention->vehiculesInter()->attach($vehicules);
 
         // Ajout du matériel
-        $materiel = array_map(function ($e) use ($newIntervention) {
-            $e['intervention_id'] = $newIntervention->id;
-            return $e;
-        }, $materiel);
-        $newIntervention->materiels()->insert($materiel);
+        $newIntervention->materiels()->createMany($materiel);
 
         return $newIntervention->toArray();
     }
@@ -593,13 +588,12 @@ class InterventionBusiness
         foreach ($materiels as $materiel) {
             $mat = new InterventionMateriel();
             $mat->fill($materiel);
-            $mat->materiel_id = $materiel['materiel_id'];
             $mat->intervention_id = $interventionId;
             try {
                 $mat->save();
             } catch (UniqueConstraintViolationException) {
                 throw new ArrayException(
-                    ['materiel_id' => 'Matériel déjà présent'],
+                    [isset($materiel['materiel_type_id']) ? 'materiel_type_id' : 'materiel_id' => 'Matériel déjà présent'],
                     "Ce matériel est déjà attribué à l'intervention, modifiez plutôt sa quantité."
                 );
             }
@@ -706,6 +700,23 @@ class InterventionBusiness
     }
 
     /**
+     * Modification des heures d'engagement et des km de véhicules engagés
+     *
+     * @param array<int, array{id: int, heures_engagement: float|null, km: float|null}> $vehicules
+     * @throws ArrayException
+     */
+    public static function updateVehicules(int $interventionId, array $vehicules): void
+    {
+        self::checkIsNotImpute($interventionId);
+
+        foreach ($vehicules as $vehicule) {
+            InterventionVehicule::where('intervention_id', $interventionId)
+                ->whereId($vehicule['id'])
+                ->update(['heures_engagement' => $vehicule['heures_engagement'], 'km' => $vehicule['km']]);
+        }
+    }
+
+    /**
      * Suppression de vehicules à un intervention
      *
      * @param $data
@@ -761,7 +772,6 @@ class InterventionBusiness
             'presences' => 'presences',
             'presencesResume' => 'presences',
             'vehicules' => 'vehicules',
-            'materiel' => 'materiels',
             'missions' => 'missions.sapeurObject',
             'appels' => 'appels',
             'jalons' => 'jalons.sapeurObject',
@@ -781,9 +791,18 @@ class InterventionBusiness
                 ->toArray();
         }
 
-        $materielsMap = [];
-        if (in_array('materiels', $withOptions)) {
-            $materielsMap = Materiel::pluck('designation', 'id')->toArray();
+        $materiels = [];
+        if ($params['materiel'] ?? false) {
+            $materiels = InterventionMateriel::avecDesignation()
+                ->where('intervention_id', $interventionId)
+                ->get()
+                ->map(fn (InterventionMateriel $ligne): array => [
+                    'designation' => $ligne->designation,
+                    'quantite' => (float) $ligne->quantite,
+                    // L'unité « pièce » est sous-entendue
+                    'unite' => $ligne->type_unite_id === ImputationBusiness::UNITE_PIECE ? '' : $ligne->unite_abreviation,
+                ])
+                ->all();
         }
 
         $groupesMap = [];
@@ -834,7 +853,7 @@ class InterventionBusiness
                 "intervention" => $intervention,
                 "params" => $params,
                 "vehicules" => $vehiculesMap,
-                "materiels" => $materielsMap,
+                "materiels" => $materiels,
                 "groupes" => $groupesMap,
                 "sapeurs" => $sapeursMap,
                 "quittances" => $quittancesMap,

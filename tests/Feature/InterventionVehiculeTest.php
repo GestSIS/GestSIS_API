@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Domaine\Business\InterventionBusiness;
 use App\Domaine\Business\Materiel\MaterielTypeBusiness;
 use App\Models\Article;
 use App\Models\Intervention;
+use App\Models\InterventionVehicule;
 use App\Models\MaterielType;
 use Exception;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -149,5 +151,76 @@ class InterventionVehiculeTest extends TestCase
             'intervention_id' => $this->interventionId,
             'vehicule_id' => $vehicule->id,
         ]);
+    }
+
+    private function engagement(int $interventionId): InterventionVehicule
+    {
+        return InterventionVehicule::create(['intervention_id' => $interventionId, 'vehicule_id' => $this->vehicule()->id]);
+    }
+
+    public function testModifierHeuresEtKmDUnVehiculeEngage(): void
+    {
+        $engagement = $this->engagement($this->interventionId);
+        $url = "/api/v2/interventions/{$this->interventionId}/vehicules";
+
+        $this->json('PUT', $url, [
+            'vehicules' => [['id' => $engagement->id, 'heures_engagement' => 2.5, 'km' => 34.2]],
+        ], ['Sis-Key' => 1])
+            ->assertStatus(200)
+            ->assertJsonPath('data.0.heures_engagement', '2.50')
+            ->assertJsonPath('data.0.km', '34.2');
+        $this->json('GET', $url, [], ['Sis-Key' => 1])
+            ->assertJsonPath('data.0.heures_engagement', '2.50')
+            ->assertJsonPath('data.0.km', '34.2');
+
+        $this->json('PUT', $url, [
+            'vehicules' => [['id' => $engagement->id, 'heures_engagement' => null, 'km' => null]],
+        ], ['Sis-Key' => 1])
+            ->assertStatus(200)
+            ->assertJsonPath('data.0.heures_engagement', null)
+            ->assertJsonPath('data.0.km', null);
+    }
+
+    public function testModifierHeuresEtKmRefuseLesValeursHorsLimites(): void
+    {
+        $engagement = $this->engagement($this->interventionId);
+
+        foreach ([
+            ['heures_engagement', -1],
+            ['heures_engagement', 1000],
+            ['km', -1],
+            ['km', 100000],
+        ] as [$champ, $valeur]) {
+            $this->json('PUT', "/api/v2/interventions/{$this->interventionId}/vehicules", [
+                'vehicules' => [['id' => $engagement->id, 'heures_engagement' => null, 'km' => null, $champ => $valeur]],
+            ], ['Sis-Key' => 1])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors("vehicules.0.$champ");
+        }
+
+        $this->assertDatabaseHas('intervention_vehicule', ['id' => $engagement->id, 'heures_engagement' => null, 'km' => null]);
+    }
+
+    public function testModifierUnVehiculeDUneAutreInterventionNeChangeRien(): void
+    {
+        $engagement = $this->engagement(Intervention::factory()->create()->id);
+
+        $this->json('PUT', "/api/v2/interventions/{$this->interventionId}/vehicules", [
+            'vehicules' => [['id' => $engagement->id, 'heures_engagement' => 2, 'km' => 10]],
+        ], ['Sis-Key' => 1])->assertStatus(200);
+
+        $this->assertDatabaseHas('intervention_vehicule', ['id' => $engagement->id, 'heures_engagement' => null, 'km' => null]);
+    }
+
+    public function testModifierHeuresEtKmDUneInterventionImputeeEstRefuse(): void
+    {
+        $intervention = Intervention::factory()->create(['statut' => InterventionBusiness::INTERVENTION_STATUT_IMPUTE]);
+        $engagement = $this->engagement($intervention->id);
+
+        $this->json('PUT', "/api/v2/interventions/{$intervention->id}/vehicules", [
+            'vehicules' => [['id' => $engagement->id, 'heures_engagement' => 2, 'km' => 10]],
+        ], ['Sis-Key' => 1])->assertStatus(422);
+
+        $this->assertDatabaseHas('intervention_vehicule', ['id' => $engagement->id, 'heures_engagement' => null, 'km' => null]);
     }
 }

@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\ExerciceComptable;
 use App\Models\Intervention;
+use App\Models\InterventionMateriel;
+use App\Models\MaterielType;
 use Exception;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
@@ -494,5 +496,64 @@ class InterventionTest extends TestCase
             ->assertJsonMissingValidationErrors(['missions.0.fin']);
 
         $this->assertDatabaseMissing('interventions', ['objet' => 'Test mission inversée']);
+    }
+
+    /**
+     * @param array<int, array<string, int>> $materiel
+     * @return array<string, mixed>
+     */
+    private function payloadCompletAvecMateriel(string $objet, array $materiel): array
+    {
+        $year = now()->year;
+
+        return [
+            'date_debut' => "$year-06-15",
+            'heure_debut' => '10:00',
+            'date_fin' => "$year-06-15",
+            'heure_fin' => '12:00',
+            'objet' => $objet,
+            'rapport_police' => false,
+            'sauve_personne' => 0,
+            'sauve_animaux' => 0,
+            'stat_nb' => 1,
+            'degre' => 2,
+            'localite_id' => 1,
+            'stat_federal_id' => 1,
+            'sapeur_id' => 1,
+            'type_intervention_id' => 1,
+            'materiel' => $materiel,
+        ];
+    }
+
+    /**
+     * Un brouillon du mobile peut mêler d'anciens matériels et des types.
+     */
+    public function testImportInterventionCompletMeleAnciensMaterielsEtTypes(): void
+    {
+        $type = MaterielType::factory()->create();
+
+        $id = $this->json('POST', '/api/v2/interventions-complet', $this->payloadCompletAvecMateriel('Import mixte', [
+            ['materiel_id' => 1, 'quantite' => 3],
+            ['materiel_type_id' => $type->id, 'quantite' => 4],
+        ]), ['Sis-Key' => 1])->assertStatus(200)->json('data.id');
+
+        $this->assertSame(2, InterventionMateriel::where('intervention_id', $id)->count());
+        $this->assertDatabaseHas('intervention_materiel', [
+            'intervention_id' => $id, 'materiel_id' => 1, 'materiel_type_id' => null, 'quantite' => 3,
+        ]);
+        $this->assertDatabaseHas('intervention_materiel', [
+            'intervention_id' => $id, 'materiel_id' => null, 'materiel_type_id' => $type->id, 'quantite' => 4,
+        ]);
+        // La date de création sert à repérer les anciens mobiles encore en service.
+        $this->assertFalse(InterventionMateriel::where('intervention_id', $id)->whereNull('created_at')->exists());
+    }
+
+    public function testImportInterventionCompletRefuseUneLigneSansIdentifiant(): void
+    {
+        $this->json('POST', '/api/v2/interventions-complet', $this->payloadCompletAvecMateriel('Import sans identifiant', [
+            ['quantite' => 3],
+        ]), ['Sis-Key' => 1])->assertStatus(422)->assertJsonValidationErrors('materiel.0.materiel_id');
+
+        $this->assertDatabaseMissing('interventions', ['objet' => 'Import sans identifiant']);
     }
 }

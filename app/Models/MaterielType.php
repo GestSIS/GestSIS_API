@@ -28,6 +28,8 @@ class MaterielType extends Model
         'prefix',
         'est_perimable',
         'statut',
+        'disponible_intervention',
+        'type_unite_id',
     ];
     protected function casts(): array
     {
@@ -43,6 +45,8 @@ class MaterielType extends Model
             'a_controller' => 'boolean',
             'est_perimable' => 'boolean',
             'statut' => 'boolean',
+            'disponible_intervention' => 'boolean',
+            'type_unite_id' => 'integer',
         ];
     }
 

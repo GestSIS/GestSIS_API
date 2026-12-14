@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use Illuminate\Database\Eloquent\Factories\Factory;
 use App\Models\InterventionMateriel;
+use App\Models\MaterielType;
 
 class InterventionMaterielFactory extends Factory
 {
@@ -26,5 +27,13 @@ class InterventionMaterielFactory extends Factory
             'quantite' => $this->faker->numberBetween(1, 12),
             'materiel_id' => $this->faker->numberBetween(1, 5),
         ];
+    }
+
+    /**
+     * Ligne rattachée à un type de matériel plutôt qu'à un ancien matériel.
+     */
+    public function pourType(MaterielType $type): static
+    {
+        return $this->state(['materiel_id' => null, 'materiel_type_id' => $type->id]);
     }
 }

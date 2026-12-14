@@ -133,7 +133,9 @@ class InterventionController extends Controller
         ]);
         $groupes = $groupes['groupes'] ?? [];
         $materiel = $request->validate([
-            'materiel.*.materiel_id' => 'integer|required',
+            // Soit un ancien matériel, soit un type de matériel
+            'materiel.*.materiel_id' => 'nullable|required_without:materiel.*.materiel_type_id|prohibits:materiel.*.materiel_type_id|integer|exists:materiels,id',
+            'materiel.*.materiel_type_id' => 'nullable|integer|exists:materiel_types,id',
             'materiel.*.quantite' => 'numeric|required',
         ]);
         $materiel = $materiel['materiel'] ?? [];

@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Domaine\Business\ImputationBusiness;
 use App\Models\Intervention;
 use App\Models\InterventionMateriel;
+use App\Models\Materiel;
+use App\Models\MaterielType;
 use Exception;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
@@ -137,5 +140,85 @@ class InterventionMaterielTest extends TestCase
         $response = $this->json('DELETE', '/api/v2/interventions/' . $this->interventionId . '/materiels', ['materiels' => $ids]);
 
         $response->assertStatus(204);
+    }
+
+    private function materiel(array $extra = []): Materiel
+    {
+        return Materiel::create(array_merge(
+            ['designation' => 'Ancien matériel', 'statut' => 1, 'tri' => 1, 'forfait' => 0, 'unite' => 0],
+            $extra
+        ));
+    }
+
+    public function testAjouterUnTypeDeMateriel(): void
+    {
+        // Non disponible en intervention : accepté quand même, une saisie hors ligne
+        // ne doit pas rester bloquée parce que le type a été décoché entre-temps.
+        $type = MaterielType::factory()->create(['type_unite_id' => ImputationBusiness::UNITE_HEURE]);
+
+        $this->json('POST', "/api/v2/interventions/{$this->interventionId}/materiels", [
+            'materiels' => [['materiel_type_id' => $type->id, 'quantite' => 2]],
+        ], ['Sis-Key' => 1])
+            ->assertStatus(201)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.materiel_type_id', $type->id)
+            ->assertJsonPath('data.0.materiel_id', null)
+            ->assertJsonPath('data.0.designation', $type->designation)
+            ->assertJsonPath('data.0.type_unite_id', ImputationBusiness::UNITE_HEURE)
+            ->assertJsonPath('data.0.unite_abreviation', 'h');
+    }
+
+    public function testAncienMaterielSansUniteRenvoieSaDesignationEtPiece(): void
+    {
+        $materiel = $this->materiel();
+        $url = "/api/v2/interventions/{$this->interventionId}/materiels";
+
+        $creation = $this->json('POST', $url, [
+            'materiels' => [['materiel_id' => $materiel->id, 'quantite' => 2]],
+        ], ['Sis-Key' => 1])->assertStatus(201);
+        $modification = $this->json('PUT', $url, [
+            'materiels' => [['id' => $creation->json('data.0.id'), 'quantite' => 5]],
+        ], ['Sis-Key' => 1])->assertStatus(200)->assertJsonPath('data.0.quantite', '5.00');
+        $lecture = $this->json('GET', $url, [], ['Sis-Key' => 1])->assertStatus(200);
+
+        foreach ([$creation, $modification, $lecture] as $response) {
+            $response
+                ->assertJsonPath('data.0.materiel_id', $materiel->id)
+                ->assertJsonPath('data.0.materiel_type_id', null)
+                ->assertJsonPath('data.0.designation', 'Ancien matériel')
+                ->assertJsonPath('data.0.type_unite_id', ImputationBusiness::UNITE_PIECE)
+                ->assertJsonPath('data.0.unite_abreviation', 'pce');
+        }
+    }
+
+    public function testLesDeuxIdentifiantsOuAucunSontRefuses(): void
+    {
+        $materiel = $this->materiel();
+        $type = MaterielType::factory()->create();
+
+        foreach ([['materiel_id' => $materiel->id, 'materiel_type_id' => $type->id], []] as $identifiants) {
+            $this->json('POST', "/api/v2/interventions/{$this->interventionId}/materiels", [
+                'materiels' => [[...$identifiants, 'quantite' => 2]],
+            ], ['Sis-Key' => 1])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('materiels.0.materiel_id');
+        }
+
+        $this->assertDatabaseMissing('intervention_materiel', ['intervention_id' => $this->interventionId]);
+    }
+
+    public function testAjouterDeuxFoisLeMemeTypeEstRefuse(): void
+    {
+        $type = MaterielType::factory()->create();
+        $url = "/api/v2/interventions/{$this->interventionId}/materiels";
+
+        $this->json('POST', $url, ['materiels' => [['materiel_type_id' => $type->id, 'quantite' => 2]]], ['Sis-Key' => 1])
+            ->assertStatus(201);
+        $this->json('POST', $url, ['materiels' => [['materiel_type_id' => $type->id, 'quantite' => 9]]], ['Sis-Key' => 1])
+            ->assertStatus(422)
+            ->assertJsonPath('message', "Ce matériel est déjà attribué à l'intervention, modifiez plutôt sa quantité.")
+            ->assertJsonPath('errors.materiel_type_id', 'Matériel déjà présent');
+
+        $this->assertSame(['2.00'], InterventionMateriel::where('intervention_id', $this->interventionId)->pluck('quantite')->all());
     }
 }

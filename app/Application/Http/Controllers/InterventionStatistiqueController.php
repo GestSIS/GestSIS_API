@@ -2,18 +2,28 @@
 
 namespace App\Application\Http\Controllers;
 
+use App\Domaine\Business\ImputationBusiness;
 use Illuminate\Support\Facades\DB;
 
 class InterventionStatistiqueController extends Controller
 {
+    /**
+     * Quantités par type de matériel et, pour les lignes pas encore migrées, par ancien matériel.
+     */
     public function materiel(int $exerciceComptableId)
     {
-        $data = DB::select("SELECT im.materiel_id, sum(im.quantite) as nb
-                FROM intervention_materiel as im
-                INNER JOIN interventions as i ON i.id = im.intervention_id
+        $data = DB::select("SELECT im.materiel_type_id, im.materiel_id,
+                    COALESCE(mt.designation, m.designation) AS designation,
+                    u.abreviation AS unite_abreviation,
+                    SUM(im.quantite) AS nb
+                FROM intervention_materiel AS im
+                INNER JOIN interventions AS i ON i.id = im.intervention_id
+                LEFT JOIN materiel_types AS mt ON mt.id = im.materiel_type_id
+                LEFT JOIN materiels AS m ON m.id = im.materiel_id
+                LEFT JOIN type_unites AS u ON u.id = COALESCE(mt.type_unite_id, m.type_unite_id, ?)
                 WHERE i.exercice_comptable_id = ?
-                GROUP BY im.materiel_id
-            ", [$exerciceComptableId]);
+                GROUP BY im.materiel_type_id, im.materiel_id, COALESCE(mt.designation, m.designation), u.abreviation
+            ", [ImputationBusiness::UNITE_PIECE, $exerciceComptableId]);
 
         return response()->json(['data' => $data]);
     }

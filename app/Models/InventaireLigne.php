@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -94,7 +95,8 @@ class InventaireLigne extends Model
      *
      * @param array<string, mixed> $valeurs
      */
-    public function scopeDuLot(Builder $query, array $valeurs): Builder
+    #[Scope]
+    protected function duLot(Builder $query, array $valeurs): Builder
     {
         $query->whereNull($query->qualifyColumn('numero'));
         foreach (self::CHAMPS_LOT as $champ) {
@@ -111,7 +113,8 @@ class InventaireLigne extends Model
     /**
      * Écarts : pièces absentes ou défectueuses, et matériel trouvé en plus.
      */
-    public function scopeEcarts(Builder $query): Builder
+    #[Scope]
+    protected function ecarts(Builder $query): Builder
     {
         return $query->where(function (Builder $ecart): void {
             $ecart->whereIn($ecart->qualifyColumn('statut'), ['ABSENT', 'DEFECTUEUX'])

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -74,7 +75,8 @@ class Article extends Model
     /**
      * Articles non supprimés logiquement (rangés ou attribués).
      */
-    public function scopeNonSupprimes(Builder $query): Builder
+    #[Scope]
+    protected function nonSupprimes(Builder $query): Builder
     {
         return $query->whereNull($query->qualifyColumn('supprime_le'));
     }

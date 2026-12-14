@@ -98,8 +98,8 @@
   table(
     stroke: none,
     columns: 1fr,
-    ..if intervention.materiels.len() > 0 {
-      intervention.materiels.map(m => [#materiels.at(str(m.materiel_id))])
+    ..if materiels.len() > 0 {
+      materiels.map(m => [#m.designation : #m.quantite #m.unite])
     } else { ([Aucun matériel],) }
   )
 }

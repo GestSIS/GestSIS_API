@@ -93,7 +93,9 @@ use App\Application\Http\Controllers\LocaliteController;
 use App\Application\Http\Controllers\LocaliteSisController;
 use App\Application\Http\Controllers\MaterielController;
 use App\Application\Http\Controllers\MaterielCategorieController;
+use App\Application\Http\Controllers\MaterielMigrationController;
 use App\Application\Http\Controllers\MaterielTypeController;
+use App\Application\Http\Controllers\MaterielTypeInterventionController;
 use App\Application\Http\Controllers\MedecinController;
 use App\Application\Http\Controllers\MesAbsencesController;
 use App\Application\Http\Controllers\MesControlesMedicauxController;
@@ -521,6 +523,7 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
         Route::delete('interventions/{id}/materiels', [InterventionMaterielsController::class, 'destroy'])->name('api.v2.interventions.materiels.delete');
 
         Route::post('interventions/{id}/vehicules', [InterventionVehiculesController::class, 'store'])->name('api.v2.interventions.vehicules.store');
+        Route::put('interventions/{id}/vehicules', [InterventionVehiculesController::class, 'update'])->name('api.v2.interventions.vehicules.update');
         Route::delete('interventions/{id}/vehicules', [InterventionVehiculesController::class, 'destroy'])->name('api.v2.interventions.vehicules.delete');
 
         Route::post('interventions/{id}/missions', [InterventionMissionsController::class, 'store'])->name('api.v2.interventions.missions.store');
@@ -567,12 +570,16 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
 
         Route::apiResource('vehicules', VehiculeController::class)->only(['index']);
         Route::apiResource('materiels', MaterielController::class)->only(['index']);
+        Route::apiResource('materiel-types-intervention', MaterielTypeInterventionController::class)->only(['index']);
         Route::apiResource('mission-types', MissionTypeController::class)->only(['index']);
         Route::apiResource('telephones', TelephoneController::class)->only(['index']);
     });
     Route::group(['middleware' => 'jwtTokenRole:intervention.config'], function () {
         Route::apiResource('type-intervention', TypeInterventionController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('materiels', MaterielController::class)->only(['store', 'update', 'destroy']);
+        Route::get('materiels/migration', [MaterielMigrationController::class, 'index']);
+        Route::post('materiels/{id}/migrer', [MaterielMigrationController::class, 'migrer']);
+        Route::post('materiels/{id}/migrer-vehicule', [MaterielMigrationController::class, 'migrerVehicule']);
         Route::apiResource('stat-intervention', StatInterventionController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('intervention-traitement', InterventionTraitementController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('telephones', TelephoneController::class)->only(['store', 'update', 'destroy']);

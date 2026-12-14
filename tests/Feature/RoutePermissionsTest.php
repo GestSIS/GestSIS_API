@@ -52,4 +52,21 @@ class RoutePermissionsTest extends TestCase
         // travaux/{exerciceComptableId}.
         $this->json('GET', '/api/v2/travaux', [], ['Sis-Key' => 1])->assertMethodNotAllowed();
     }
+
+    public function testLesTypesDInterventionExigentInterventionLecture(): void
+    {
+        $this->assertContains('jwtTokenRole:intervention.lecture', $this->middlewaresPour('GET', '/api/v2/materiel-types-intervention'));
+    }
+
+    public function testModifierLesHeuresDUnVehiculeExigeInterventionModification(): void
+    {
+        $this->assertContains('jwtTokenRole:intervention.modification', $this->middlewaresPour('PUT', '/api/v2/interventions/1/vehicules'));
+    }
+
+    public function testLaMigrationDuMaterielExigeInterventionConfig(): void
+    {
+        $this->assertContains('jwtTokenRole:intervention.config', $this->middlewaresPour('GET', '/api/v2/materiels/migration'));
+        $this->assertContains('jwtTokenRole:intervention.config', $this->middlewaresPour('POST', '/api/v2/materiels/1/migrer'));
+        $this->assertContains('jwtTokenRole:intervention.config', $this->middlewaresPour('POST', '/api/v2/materiels/1/migrer-vehicule'));
+    }
 }

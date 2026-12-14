@@ -5,6 +5,7 @@ namespace App\Domaine\Business\Materiel;
 use App\Domaine\Exceptions\ArrayException;
 use App\Models\Article;
 use App\Models\Controle;
+use App\Models\InterventionMateriel;
 use App\Models\MaterielType;
 use App\Models\MaterielTypeBatterie;
 use App\Models\MaterielTypeTuyau;
@@ -44,6 +45,10 @@ class MaterielTypeBusiness
       $product['est_attribuable'] = false;
       $product['est_taillee'] = false;
       $product['est_numerote'] = true;
+    }
+    if (in_array($product['type'], [self::TYPE_VEHICULE, self::TYPE_HANGAR], true)) {
+      // Un véhicule est engagé par ses articles, jamais comme matériel d'intervention.
+      $product['disponible_intervention'] = false;
     }
 
     $order = DB::table('materiel_types')->max('id');
@@ -96,6 +101,10 @@ class MaterielTypeBusiness
       $data['est_taillee'] = false;
       $data['est_numerote'] = true;
     }
+    if (in_array($data['type'], [self::TYPE_VEHICULE, self::TYPE_HANGAR], true)) {
+      // Un véhicule est engagé par ses articles, jamais comme matériel d'intervention.
+      $data['disponible_intervention'] = false;
+    }
 
     if (!$data['est_numerote']) {
       $controles = Controle::whereHas('materielTypes', fn (Builder $query) => $query->where('materiel_type_id', $id))
@@ -135,6 +144,14 @@ class MaterielTypeBusiness
       throw new ArrayException([], "Impossible de désactiver un type qui a encore du matériel");
     }
 
+    // Changer l'unité changerait le sens des quantités déjà saisies.
+    if (
+      isset($data['type_unite_id']) && (int) $data['type_unite_id'] !== $existant->type_unite_id &&
+      InterventionMateriel::where('materiel_type_id', $id)->exists()
+    ) {
+      throw new ArrayException([], "Impossible de changer l'unité : ce type est déjà utilisé en intervention");
+    }
+
     MaterielType::whereId($id)
       ->limit(1)
       ->update($data);
@@ -164,6 +181,9 @@ class MaterielTypeBusiness
       Article::where('materiel_type_id', $id)->exists()
     ) {
       throw new ArrayException([], "Veuillez d'abord supprimer les articles");
+    }
+    if (InterventionMateriel::where('materiel_type_id', $id)->exists()) {
+      throw new ArrayException([], "Impossible de supprimer ce type : il est utilisé dans une intervention");
     }
     return MaterielType::whereId($id)->delete();
   }
