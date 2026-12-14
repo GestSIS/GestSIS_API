@@ -14,9 +14,10 @@ class MaterielTypeInterventionTest extends TestCase
 
     public function testNeRenvoieQueLesTypesDisponiblesEnIntervention(): void
     {
+        $categorie = MaterielCategorie::factory()->create();
         $type = MaterielType::factory()->create([
             'disponible_intervention' => true,
-            'materiel_categorie_id' => MaterielCategorie::factory()->create()->id,
+            'materiel_categorie_id' => $categorie->id,
             'a_heures_utilisation' => true,
         ]);
         $exclus = [
@@ -33,7 +34,8 @@ class MaterielTypeInterventionTest extends TestCase
         $this->assertSame([
             'id' => $type->id,
             'designation' => $type->designation,
-            'materiel_categorie_id' => $type->materiel_categorie_id,
+            'materiel_categorie_id' => $categorie->id,
+            'categorie' => $categorie->designation,
             'a_heures_utilisation' => true,
         ], $data->firstWhere('id', $type->id));
         $this->assertEmpty($data->pluck('id')->intersect(array_column($exclus, 'id')));
