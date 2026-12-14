@@ -23,8 +23,8 @@ class MaterielMigrationController extends Controller
 
     /**
      * Anciens matériels avec les interventions restant à migrer (les plus récentes en
-     * premier), et types sélectionnables avec le nombre et la quantité totale des
-     * lignes déjà rattachées.
+     * premier), et types sélectionnables avec le nombre, la quantité totale et les
+     * heures des lignes déjà rattachées.
      */
     public function index(): JsonResponse
     {
@@ -67,8 +67,7 @@ class MaterielMigrationController extends Controller
                 ];
             });
 
-        $types = MaterielType::join('type_unites', 'type_unites.id', '=', 'materiel_types.type_unite_id')
-            ->leftJoin('materiel_categories', 'materiel_categories.id', '=', 'materiel_types.materiel_categorie_id')
+        $types = MaterielType::leftJoin('materiel_categories', 'materiel_categories.id', '=', 'materiel_types.materiel_categorie_id')
             ->whereNotIn('materiel_types.type', self::TYPES_EXCLUS)
             ->orderBy('materiel_types.designation')
             ->select([
@@ -76,8 +75,7 @@ class MaterielMigrationController extends Controller
                 'materiel_types.designation',
                 'materiel_categories.designation as categorie',
                 'materiel_types.materiel_categorie_id',
-                'materiel_types.type_unite_id',
-                'type_unites.unite',
+                'materiel_types.a_heures_utilisation',
                 'materiel_types.disponible_intervention',
             ])
             ->selectSub(
@@ -88,7 +86,11 @@ class MaterielMigrationController extends Controller
                 InterventionMateriel::whereColumn('materiel_type_id', 'materiel_types.id')->selectRaw('COALESCE(SUM(quantite), 0)'),
                 'quantite'
             )
-            ->withCasts(['quantite' => 'float'])
+            ->selectSub(
+                InterventionMateriel::whereColumn('materiel_type_id', 'materiel_types.id')->selectRaw('COALESCE(SUM(heures_utilisation), 0)'),
+                'heures_utilisation'
+            )
+            ->withCasts(['quantite' => 'float', 'heures_utilisation' => 'float'])
             ->get();
 
         return response()->json(['data' => ['materiels' => $materiels, 'types' => $types]]);
@@ -110,13 +112,14 @@ class MaterielMigrationController extends Controller
             'nouveau_type' => 'nullable|array',
             'nouveau_type.designation' => 'required_with:nouveau_type|string|min:1|max:255',
             'nouveau_type.materiel_categorie_id' => 'required_with:nouveau_type|integer|exists:materiel_categories,id',
-            'nouveau_type.type_unite_id' => 'required_with:nouveau_type|integer|exists:type_unites,id',
+            // Ce que comptent les quantités du matériel : des éléments ou des heures
+            'champ' => ['required', Rule::in(['quantite', 'heures_utilisation'])],
         ]);
 
         if (isset($data['nouveau_type'])) {
-            MaterielMigrationBusiness::migrerVersNouveauType($id, $data['nouveau_type']);
+            MaterielMigrationBusiness::migrerVersNouveauType($id, $data['nouveau_type'], $data['champ']);
         } else {
-            MaterielMigrationBusiness::migrerVersType($id, $data['materiel_type_id']);
+            MaterielMigrationBusiness::migrerVersType($id, $data['materiel_type_id'], $data['champ']);
         }
 
         return response()->json(null, 204);

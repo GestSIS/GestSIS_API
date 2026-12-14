@@ -20,7 +20,8 @@ class InterventionMaterielsController extends Controller
             // Soit un ancien matériel, soit un type de matériel
             'materiels.*.materiel_id' => 'nullable|required_without:materiels.*.materiel_type_id|prohibits:materiels.*.materiel_type_id|integer|exists:materiels,id',
             'materiels.*.materiel_type_id' => 'nullable|integer|exists:materiel_types,id',
-            'materiels.*.quantite' => 'required|numeric|min:1'
+            'materiels.*.quantite' => 'required|numeric|min:1',
+            'materiels.*.heures_utilisation' => 'nullable|numeric|min:0|max:9999.99',
         ]);
 
         InterventionBusiness::addMateriels($intervention_id, $data['materiels']);
@@ -31,7 +32,8 @@ class InterventionMaterielsController extends Controller
     {
         $data = $request->validate([
             'materiels.*.id' => 'required|exists:intervention_materiel,id',
-            'materiels.*.quantite' => 'required|numeric|min:1'
+            'materiels.*.quantite' => 'required|numeric|min:1',
+            'materiels.*.heures_utilisation' => 'nullable|numeric|min:0|max:9999.99',
         ]);
 
         InterventionBusiness::updateMateriels($intervention_id, $data['materiels']);

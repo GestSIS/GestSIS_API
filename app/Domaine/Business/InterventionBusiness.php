@@ -24,6 +24,7 @@ use App\Models\Sapeur;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Arr;
 
 class InterventionBusiness
 {
@@ -614,7 +615,7 @@ class InterventionBusiness
         foreach ($materiels as $materiel) {
             InterventionMateriel::where('intervention_id', $interventionId)
                 ->whereId($materiel['id'])
-                ->update(['quantite' => $materiel['quantite']]);
+                ->update(Arr::only($materiel, ['quantite', 'heures_utilisation']));
         }
     }
 
@@ -801,6 +802,7 @@ class InterventionBusiness
                     'quantite' => (float) $ligne->quantite,
                     // L'unité « pièce » est sous-entendue
                     'unite' => $ligne->type_unite_id === ImputationBusiness::UNITE_PIECE ? '' : $ligne->unite_abreviation,
+                    'heures' => $ligne->heures_utilisation === null ? null : (float) $ligne->heures_utilisation,
                 ])
                 ->all();
         }

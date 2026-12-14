@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Domaine\Business\ImputationBusiness;
 use App\Models\Intervention;
 use App\Models\InterventionMateriel;
 use App\Models\Materiel;
@@ -17,19 +16,19 @@ class InterventionRapportTest extends TestCase
     use DatabaseTransactions;
 
     /**
-     * Intervention avec un ancien matériel sans unité (3) puis un type compté en heures (2.5).
+     * Intervention avec un ancien matériel sans unité (3) puis un type avec ses heures d'utilisation (2, 6.5 h).
      */
     private function interventionAvecMateriel(): Intervention
     {
         $intervention = Intervention::factory()->create();
         $materiel = Materiel::create(['designation' => 'Tuyau', 'statut' => 1, 'tri' => 1, 'forfait' => 0, 'unite' => 0]);
-        $type = MaterielType::factory()->create(['designation' => 'Motopompe', 'type_unite_id' => ImputationBusiness::UNITE_HEURE]);
+        $type = MaterielType::factory()->create(['designation' => 'Motopompe', 'a_heures_utilisation' => true]);
 
         InterventionMateriel::factory()->create([
             'intervention_id' => $intervention->id, 'materiel_id' => $materiel->id, 'quantite' => 3,
         ]);
         InterventionMateriel::factory()->pourType($type)->create([
-            'intervention_id' => $intervention->id, 'quantite' => 2.5,
+            'intervention_id' => $intervention->id, 'quantite' => 2, 'heures_utilisation' => 6.5,
         ]);
 
         return $intervention;
@@ -52,8 +51,8 @@ class InterventionRapportTest extends TestCase
         $this->get("/api/v2/interventions/{$intervention->id}/rapport?materiel=true", ['Sis-Key' => 1])->assertOk();
 
         $this->assertEquals([
-            ['designation' => 'Tuyau', 'quantite' => 3, 'unite' => ''],
-            ['designation' => 'Motopompe', 'quantite' => 2.5, 'unite' => 'h'],
+            ['designation' => 'Tuyau', 'quantite' => 3, 'unite' => '', 'heures' => null],
+            ['designation' => 'Motopompe', 'quantite' => 2, 'unite' => '', 'heures' => 6.5],
         ], $data['materiels']);
     }
 

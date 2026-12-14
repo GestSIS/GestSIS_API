@@ -29,7 +29,7 @@ class MaterielType extends Model
         'est_perimable',
         'statut',
         'disponible_intervention',
-        'type_unite_id',
+        'a_heures_utilisation',
     ];
     protected function casts(): array
     {
@@ -46,7 +46,7 @@ class MaterielType extends Model
             'est_perimable' => 'boolean',
             'statut' => 'boolean',
             'disponible_intervention' => 'boolean',
-            'type_unite_id' => 'integer',
+            'a_heures_utilisation' => 'boolean',
         ];
     }
 

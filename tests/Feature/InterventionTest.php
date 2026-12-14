@@ -534,7 +534,7 @@ class InterventionTest extends TestCase
 
         $id = $this->json('POST', '/api/v2/interventions-complet', $this->payloadCompletAvecMateriel('Import mixte', [
             ['materiel_id' => 1, 'quantite' => 3],
-            ['materiel_type_id' => $type->id, 'quantite' => 4],
+            ['materiel_type_id' => $type->id, 'quantite' => 4, 'heures_utilisation' => 2.5],
         ]), ['Sis-Key' => 1])->assertStatus(200)->json('data.id');
 
         $this->assertSame(2, InterventionMateriel::where('intervention_id', $id)->count());
@@ -542,7 +542,7 @@ class InterventionTest extends TestCase
             'intervention_id' => $id, 'materiel_id' => 1, 'materiel_type_id' => null, 'quantite' => 3,
         ]);
         $this->assertDatabaseHas('intervention_materiel', [
-            'intervention_id' => $id, 'materiel_id' => null, 'materiel_type_id' => $type->id, 'quantite' => 4,
+            'intervention_id' => $id, 'materiel_id' => null, 'materiel_type_id' => $type->id, 'quantite' => 4, 'heures_utilisation' => 2.5,
         ]);
         // La date de création sert à repérer les anciens mobiles encore en service.
         $this->assertFalse(InterventionMateriel::where('intervention_id', $id)->whereNull('created_at')->exists());

@@ -99,7 +99,7 @@
     stroke: none,
     columns: 1fr,
     ..if materiels.len() > 0 {
-      materiels.map(m => [#m.designation : #m.quantite #m.unite])
+      materiels.map(m => [#m.designation : #m.quantite #m.unite#if m.heures != none [, #m.heures h]])
     } else { ([Aucun matériel],) }
   )
 }

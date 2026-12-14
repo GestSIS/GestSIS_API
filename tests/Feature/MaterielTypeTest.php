@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Domaine\Business\ImputationBusiness;
 use App\Domaine\Business\Materiel\MaterielTypeBusiness;
 use App\Models\Article;
 use App\Models\BatterieType;
@@ -502,40 +501,42 @@ class MaterielTypeTest extends TestCase
         $this->assertDatabaseMissing('articles', ['materiel_type_id' => $type->id]);
     }
 
-    public function testStoreEnregistreDisponibiliteEtUnite(): void
+    public function testStoreEnregistreDisponibiliteEtHeures(): void
     {
         $payload = $this->basePayload(MaterielTypeBusiness::TYPE_NONE, [
             'disponible_intervention' => true,
-            'type_unite_id' => ImputationBusiness::UNITE_HEURE,
+            'a_heures_utilisation' => true,
         ]);
 
         $this->json('POST', '/api/v2/materiel-types', $payload, ['Sis-Key' => 1])
             ->assertStatus(201)
             ->assertJsonPath('data.disponible_intervention', true)
-            ->assertJsonPath('data.type_unite_id', ImputationBusiness::UNITE_HEURE);
+            ->assertJsonPath('data.a_heures_utilisation', true);
     }
 
-    public function testStoreSansLesNouveauxChampsVautIndisponibleEtPiece(): void
+    public function testStoreSansLesNouveauxChampsVautIndisponibleEtSansHeures(): void
     {
         $this->json('POST', '/api/v2/materiel-types', $this->basePayload(MaterielTypeBusiness::TYPE_NONE), ['Sis-Key' => 1])
             ->assertStatus(201)
             ->assertJsonPath('data.disponible_intervention', false)
-            ->assertJsonPath('data.type_unite_id', ImputationBusiness::UNITE_PIECE);
+            ->assertJsonPath('data.a_heures_utilisation', false);
     }
 
     public function testVehiculeEtHangarNeSontJamaisDisponiblesEnIntervention(): void
     {
         foreach ([MaterielTypeBusiness::TYPE_VEHICULE, MaterielTypeBusiness::TYPE_HANGAR] as $type) {
-            $payload = $this->basePayload($type, ['disponible_intervention' => true]);
+            $payload = $this->basePayload($type, ['disponible_intervention' => true, 'a_heures_utilisation' => true]);
 
             $id = $this->json('POST', '/api/v2/materiel-types', $payload, ['Sis-Key' => 1])
                 ->assertStatus(201)
                 ->assertJsonPath('data.disponible_intervention', false)
+                ->assertJsonPath('data.a_heures_utilisation', false)
                 ->json('data.id');
 
             $this->json('PUT', "/api/v2/materiel-types/$id", $payload, ['Sis-Key' => 1])
                 ->assertStatus(200)
-                ->assertJsonPath('data.disponible_intervention', false);
+                ->assertJsonPath('data.disponible_intervention', false)
+                ->assertJsonPath('data.a_heures_utilisation', false);
         }
     }
 
@@ -543,30 +544,13 @@ class MaterielTypeTest extends TestCase
     {
         $type = MaterielType::factory()->create([
             'disponible_intervention' => true,
-            'type_unite_id' => ImputationBusiness::UNITE_HEURE,
+            'a_heures_utilisation' => true,
         ]);
 
         $this->json('PUT', "/api/v2/materiel-types/$type->id", $this->basePayload(MaterielTypeBusiness::TYPE_NONE), ['Sis-Key' => 1])
             ->assertStatus(200)
             ->assertJsonPath('data.disponible_intervention', true)
-            ->assertJsonPath('data.type_unite_id', ImputationBusiness::UNITE_HEURE);
-    }
-
-    public function testChangerLUniteDUnTypeUtiliseEnInterventionEstRefuse(): void
-    {
-        $type = MaterielType::factory()->create(['type_unite_id' => ImputationBusiness::UNITE_PIECE]);
-        InterventionMateriel::factory()->pourType($type)->create(['intervention_id' => Intervention::factory()->create()->id]);
-
-        $this->json('PUT', "/api/v2/materiel-types/$type->id", $this->basePayload(MaterielTypeBusiness::TYPE_NONE, [
-            'type_unite_id' => ImputationBusiness::UNITE_HEURE,
-        ]), ['Sis-Key' => 1])
-            ->assertStatus(422)
-            ->assertJsonPath('message', "Impossible de changer l'unité : ce type est déjà utilisé en intervention");
-        $this->assertDatabaseHas('materiel_types', ['id' => $type->id, 'type_unite_id' => ImputationBusiness::UNITE_PIECE]);
-
-        $this->json('PUT', "/api/v2/materiel-types/$type->id", $this->basePayload(MaterielTypeBusiness::TYPE_NONE, [
-            'type_unite_id' => ImputationBusiness::UNITE_PIECE,
-        ]), ['Sis-Key' => 1])->assertStatus(200);
+            ->assertJsonPath('data.a_heures_utilisation', true);
     }
 
     public function testSupprimerUnTypeUtiliseEnInterventionEstRefuse(): void

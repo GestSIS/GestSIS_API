@@ -3,12 +3,10 @@
 namespace App\Domaine\Business;
 
 use App\Domaine\Business\Materiel\MaterielTypeBusiness;
-use App\Domaine\Exceptions\ArrayException;
 use App\Models\InterventionMateriel;
 use App\Models\InterventionVehicule;
 use App\Models\Materiel;
 use App\Models\MaterielType;
-use App\Models\TypeUnite;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,40 +20,32 @@ use Illuminate\Support\Facades\DB;
 class MaterielMigrationBusiness
 {
     /**
-     * Rattache les lignes d'un ancien matériel à un type existant. Un type pas encore
-     * utilisé en intervention prend l'unité du matériel.
+     * Rattache les lignes d'un ancien matériel à un type existant.
      *
-     * @throws ArrayException si le type est déjà utilisé avec une autre unité
+     * @param 'quantite'|'heures_utilisation' $champ ce que comptent les quantités du matériel
      */
-    public static function migrerVersType(int $materielId, int $materielTypeId): void
+    public static function migrerVersType(int $materielId, int $materielTypeId, string $champ): void
     {
-        DB::transaction(function () use ($materielId, $materielTypeId): void {
+        DB::transaction(function () use ($materielId, $materielTypeId, $champ): void {
             $materiel = Materiel::findOrFail($materielId);
             $type = MaterielType::findOrFail($materielTypeId);
-            $unitId = $materiel->type_unite_id ?? ImputationBusiness::UNITE_PIECE;
-
-            if (
-                $type->type_unite_id !== $unitId &&
-                InterventionMateriel::where('materiel_type_id', $type->id)->exists()
-            ) {
-                $unit = TypeUnite::findOrFail($type->type_unite_id)->unite;
-                throw new ArrayException([], "Ce type est déjà utilisé avec l'unité {$unit} : choisissez ou créez un autre type");
-            }
-
-            $type->update(['type_unite_id' => $unitId, 'disponible_intervention' => true]);
-            self::repointerLignes($materiel->id, $type->id);
+            $type->update([
+                'disponible_intervention' => true,
+                'a_heures_utilisation' => $type->a_heures_utilisation || $champ === 'heures_utilisation',
+            ]);
+            self::repointerLignes($materiel->id, $type->id, $champ);
         });
     }
 
     /**
-     * Crée un type et lui rattache les lignes d'un ancien matériel. L'unité choisie
-     * l'emporte sur celle du matériel, ce qui permet de corriger une unité mal saisie.
+     * Crée un type et lui rattache les lignes d'un ancien matériel.
      *
-     * @param array{designation: string, materiel_categorie_id: int, type_unite_id: int} $nouveauType
+     * @param array{designation: string, materiel_categorie_id: int} $nouveauType
+     * @param 'quantite'|'heures_utilisation' $champ ce que comptent les quantités du matériel
      */
-    public static function migrerVersNouveauType(int $materielId, array $nouveauType): void
+    public static function migrerVersNouveauType(int $materielId, array $nouveauType, string $champ): void
     {
-        DB::transaction(function () use ($materielId, $nouveauType): void {
+        DB::transaction(function () use ($materielId, $nouveauType, $champ): void {
             $materiel = Materiel::findOrFail($materielId);
             $type = MaterielTypeBusiness::createProduct([
                 ...$nouveauType,
@@ -65,8 +55,9 @@ class MaterielMigrationBusiness
                 'est_taillee' => false,
                 'a_batterie' => false,
                 'disponible_intervention' => true,
+                'a_heures_utilisation' => $champ === 'heures_utilisation',
             ]);
-            self::repointerLignes($materiel->id, $type->id);
+            self::repointerLignes($materiel->id, $type->id, $champ);
         });
     }
 
@@ -96,19 +87,33 @@ class MaterielMigrationBusiness
     }
 
     /**
-     * Une intervention n'a qu'une ligne par type : si elle existe déjà, les quantités s'additionnent.
+     * Une intervention n'a qu'une ligne par type : si elle existe déjà, les quantités et les
+     * heures s'additionnent. Une ligne en heures compte un élément, leur nombre étant inconnu.
      */
-    private static function repointerLignes(int $materielId, int $materielTypeId): void
+    private static function repointerLignes(int $materielId, int $materielTypeId, string $champ): void
     {
+        $inHours = $champ === 'heures_utilisation';
+
         foreach (InterventionMateriel::where('materiel_id', $materielId)->get() as $ligne) {
+            $quantity = $inHours ? 1 : (float) $ligne->quantite;
+            $hours = $inHours ? (float) $ligne->quantite : null;
+
             $existing = InterventionMateriel::where('intervention_id', $ligne->intervention_id)
                 ->where('materiel_type_id', $materielTypeId)
                 ->first();
 
             if ($existing === null) {
-                $ligne->update(['materiel_id' => null, 'materiel_type_id' => $materielTypeId]);
+                $ligne->update([
+                    'materiel_id' => null,
+                    'materiel_type_id' => $materielTypeId,
+                    'quantite' => $quantity,
+                    'heures_utilisation' => $hours,
+                ]);
             } else {
-                $existing->increment('quantite', $ligne->quantite);
+                $existing->update([
+                    'quantite' => (float) $existing->quantite + $quantity,
+                    'heures_utilisation' => $hours === null ? $existing->heures_utilisation : (float) $existing->heures_utilisation + $hours,
+                ]);
                 $ligne->delete();
             }
         }

@@ -14,21 +14,23 @@ class InterventionMateriel extends Model
     use HasFactory;
 
     protected $table = 'intervention_materiel';
-    protected $fillable = ['materiel_id', 'materiel_type_id', 'quantite'];
+    protected $fillable = ['materiel_id', 'materiel_type_id', 'quantite', 'heures_utilisation'];
     protected function casts(): array
     {
         return [
             'quantite' => 'decimal:2',
+            'heures_utilisation' => 'decimal:2',
             'materiel_id' => 'integer',
             'materiel_type_id' => 'integer',
             'intervention_id' => 'integer',
+            'a_heures_utilisation' => 'boolean',
         ];
     }
 
     /**
-     * Ajoute à chaque ligne `designation`, `type_unite_id` et `unite_abreviation`, pris du
-     * type de matériel ou, pour une ligne pas encore migrée, de l'ancien matériel.
-     * Un ancien matériel sans unité se compte en pièces.
+     * Ajoute à chaque ligne `designation`, prise du type de matériel ou, pour une ligne pas
+     * encore migrée, de l'ancien matériel, et `a_heures_utilisation`. Seul un ancien matériel
+     * peut avoir une autre unité que la pièce (`type_unite_id`, `unite_abreviation`).
      */
     #[Scope]
     protected function avecDesignation(Builder $query): Builder
@@ -40,12 +42,13 @@ class InterventionMateriel extends Model
                 'type_unites',
                 'type_unites.id',
                 '=',
-                DB::raw('COALESCE(materiel_types.type_unite_id, materiels.type_unite_id, ' . ImputationBusiness::UNITE_PIECE . ')')
+                DB::raw('COALESCE(materiels.type_unite_id, ' . ImputationBusiness::UNITE_PIECE . ')')
             )
             ->orderBy('intervention_materiel.id')
             ->select([
                 'intervention_materiel.*',
                 DB::raw('COALESCE(materiel_types.designation, materiels.designation) as designation'),
+                DB::raw('COALESCE(materiel_types.a_heures_utilisation, 0) as a_heures_utilisation'),
                 'type_unites.id as type_unite_id',
                 'type_unites.abreviation as unite_abreviation',
             ]);

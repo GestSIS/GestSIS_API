@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Domaine\Business\ImputationBusiness;
 use App\Domaine\Business\Materiel\MaterielTypeBusiness;
 use App\Models\MaterielCategorie;
 use App\Models\MaterielType;
@@ -18,7 +17,7 @@ class MaterielTypeInterventionTest extends TestCase
         $type = MaterielType::factory()->create([
             'disponible_intervention' => true,
             'materiel_categorie_id' => MaterielCategorie::factory()->create()->id,
-            'type_unite_id' => ImputationBusiness::UNITE_HEURE,
+            'a_heures_utilisation' => true,
         ]);
         $exclus = [
             MaterielType::factory()->create(['disponible_intervention' => false]),
@@ -35,8 +34,7 @@ class MaterielTypeInterventionTest extends TestCase
             'id' => $type->id,
             'designation' => $type->designation,
             'materiel_categorie_id' => $type->materiel_categorie_id,
-            'type_unite_id' => ImputationBusiness::UNITE_HEURE,
-            'unite_abreviation' => 'h',
+            'a_heures_utilisation' => true,
         ], $data->firstWhere('id', $type->id));
         $this->assertEmpty($data->pluck('id')->intersect(array_column($exclus, 'id')));
     }

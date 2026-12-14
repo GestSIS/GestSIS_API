@@ -44,7 +44,7 @@ class MaterielMigrationTest extends TestCase
 
     private function migrer(Materiel $materiel, array $cible): TestResponse
     {
-        return $this->json('POST', "/api/v2/materiels/{$materiel->id}/migrer", $cible, ['Sis-Key' => 1]);
+        return $this->json('POST', "/api/v2/materiels/{$materiel->id}/migrer", ['champ' => 'quantite', ...$cible], ['Sis-Key' => 1]);
     }
 
     private function migrerVersVehicule(Materiel $materiel, Article $vehicule, ?string $champ): TestResponse
@@ -63,10 +63,10 @@ class MaterielMigrationTest extends TestCase
         $this->migrer($materiel, ['materiel_type_id' => $type->id])->assertNoContent();
 
         $this->assertDatabaseHas('intervention_materiel', [
-            'id' => $ligne->id, 'materiel_id' => null, 'materiel_type_id' => $type->id, 'quantite' => 3,
+            'id' => $ligne->id, 'materiel_id' => null, 'materiel_type_id' => $type->id, 'quantite' => 3, 'heures_utilisation' => null,
         ]);
         $this->assertDatabaseHas('materiel_types', [
-            'id' => $type->id, 'disponible_intervention' => true, 'type_unite_id' => ImputationBusiness::UNITE_HEURE,
+            'id' => $type->id, 'disponible_intervention' => true, 'a_heures_utilisation' => false,
         ]);
         // Conservé jusqu'à l'étape C : les anciens mobiles lisent encore GET /materiels.
         $this->assertDatabaseHas('materiels', ['id' => $materiel->id]);
@@ -91,21 +91,41 @@ class MaterielMigrationTest extends TestCase
         $this->assertSame('5.00', $lignes[0]->quantite);
     }
 
-    public function testMigrerVersUnTypeUtiliseAvecUneAutreUniteEstRefuse(): void
+    public function testMigrerEnHeuresRemplitLesHeuresEtCompteUnElement(): void
     {
-        $type = MaterielType::factory()->create(['type_unite_id' => ImputationBusiness::UNITE_HEURE]);
-        InterventionMateriel::factory()->pourType($type)->create(['intervention_id' => Intervention::factory()->create()->id]);
+        $materiel = $this->materiel(['type_unite_id' => ImputationBusiness::UNITE_HEURE]);
+        $type = MaterielType::factory()->create();
+        $intervention = Intervention::factory()->create();
+        $autreIntervention = Intervention::factory()->create();
+        $ligne = $this->ligne($intervention, $materiel, 3);
+        $this->ligne($autreIntervention, $materiel, 4);
+        // Déjà 2 éléments et 1.5 h du même type sur la seconde intervention : tout s'additionne.
+        $existante = InterventionMateriel::factory()->pourType($type)->create([
+            'intervention_id' => $autreIntervention->id, 'quantite' => 2, 'heures_utilisation' => 1.5,
+        ]);
+
+        $this->migrer($materiel, ['materiel_type_id' => $type->id, 'champ' => 'heures_utilisation'])->assertNoContent();
+
+        $this->assertDatabaseHas('intervention_materiel', [
+            'id' => $ligne->id, 'materiel_id' => null, 'materiel_type_id' => $type->id, 'quantite' => 1, 'heures_utilisation' => 3,
+        ]);
+        $this->assertDatabaseHas('intervention_materiel', ['id' => $existante->id, 'quantite' => 3, 'heures_utilisation' => 5.5]);
+        $this->assertSame(1, InterventionMateriel::where('intervention_id', $autreIntervention->id)->count());
+        $this->assertDatabaseHas('materiel_types', ['id' => $type->id, 'a_heures_utilisation' => true]);
+    }
+
+    public function testMigrerExigeUnChampValide(): void
+    {
         $materiel = $this->materiel();
+        $type = MaterielType::factory()->create();
         $ligne = $this->ligne(Intervention::factory()->create(), $materiel, 3);
 
-        $this->migrer($materiel, ['materiel_type_id' => $type->id])
-            ->assertStatus(422)
-            ->assertJsonPath('message', "Ce type est déjà utilisé avec l'unité heure : choisissez ou créez un autre type");
+        foreach ([[], ['champ' => 'materiel_id']] as $champ) {
+            $this->json('POST', "/api/v2/materiels/{$materiel->id}/migrer", ['materiel_type_id' => $type->id, ...$champ], ['Sis-Key' => 1])
+                ->assertStatus(422)->assertJsonValidationErrors('champ');
+        }
 
-        $this->assertDatabaseHas('intervention_materiel', ['id' => $ligne->id, 'materiel_id' => $materiel->id, 'materiel_type_id' => null]);
-        $this->assertDatabaseHas('materiel_types', [
-            'id' => $type->id, 'disponible_intervention' => false, 'type_unite_id' => ImputationBusiness::UNITE_HEURE,
-        ]);
+        $this->assertDatabaseHas('intervention_materiel', ['id' => $ligne->id, 'materiel_id' => $materiel->id]);
     }
 
     public function testMigrerUnMaterielSansLigneRendLeTypeDisponible(): void
@@ -117,9 +137,8 @@ class MaterielMigrationTest extends TestCase
         $this->assertDatabaseHas('materiel_types', ['id' => $type->id, 'disponible_intervention' => true]);
     }
 
-    public function testMigrerVersUnNouveauTypeGardeLUniteChoisie(): void
+    public function testMigrerVersUnNouveauType(): void
     {
-        // Unité saisie par erreur sur l'ancien matériel, corrigée en créant le type.
         $materiel = $this->materiel(['type_unite_id' => ImputationBusiness::UNITE_AN]);
         $ligne = $this->ligne(Intervention::factory()->create(), $materiel, 12);
         $categorie = MaterielCategorie::factory()->create();
@@ -127,7 +146,6 @@ class MaterielMigrationTest extends TestCase
         $this->migrer($materiel, ['nouveau_type' => [
             'designation' => 'Sac de produit absorbant',
             'materiel_categorie_id' => $categorie->id,
-            'type_unite_id' => ImputationBusiness::UNITE_PIECE,
         ]])->assertNoContent();
 
         $type = MaterielType::where('designation', 'Sac de produit absorbant')->sole();
@@ -135,7 +153,7 @@ class MaterielMigrationTest extends TestCase
             'id' => $type->id,
             'type' => MaterielTypeBusiness::TYPE_NONE,
             'materiel_categorie_id' => $categorie->id,
-            'type_unite_id' => ImputationBusiness::UNITE_PIECE,
+            'a_heures_utilisation' => false,
             'disponible_intervention' => true,
             'est_numerote' => false,
             'est_attribuable' => false,
@@ -157,7 +175,6 @@ class MaterielMigrationTest extends TestCase
             ['materiel_type_id' => $type->id, 'nouveau_type' => [
                 'designation' => 'Ambigu',
                 'materiel_categorie_id' => MaterielCategorie::factory()->create()->id,
-                'type_unite_id' => ImputationBusiness::UNITE_PIECE,
             ]],
             [],
         ];
@@ -174,7 +191,7 @@ class MaterielMigrationTest extends TestCase
     {
         $type = MaterielType::factory()->create();
 
-        $this->json('POST', '/api/v2/materiels/999999/migrer', ['materiel_type_id' => $type->id], ['Sis-Key' => 1])->assertNotFound();
+        $this->json('POST', '/api/v2/materiels/999999/migrer', ['materiel_type_id' => $type->id, 'champ' => 'quantite'], ['Sis-Key' => 1])->assertNotFound();
     }
 
     public function testMigrerVersVehiculeAjouteLesHeures(): void
@@ -275,7 +292,7 @@ class MaterielMigrationTest extends TestCase
         $hangar = MaterielType::factory()->create(['type' => MaterielTypeBusiness::TYPE_HANGAR]);
         $typeInutilise = MaterielType::factory()->create();
         InterventionMateriel::factory()->pourType($type)->create(['intervention_id' => $ancienne->id, 'quantite' => 4]);
-        InterventionMateriel::factory()->pourType($type)->create(['intervention_id' => $recente->id, 'quantite' => 2.5]);
+        InterventionMateriel::factory()->pourType($type)->create(['intervention_id' => $recente->id, 'quantite' => 2.5, 'heures_utilisation' => 1.5]);
 
         $data = $this->json('GET', '/api/v2/materiels/migration', [], ['Sis-Key' => 1])->assertStatus(200)->json('data');
 
@@ -303,13 +320,14 @@ class MaterielMigrationTest extends TestCase
             'designation' => $type->designation,
             'categorie' => $categorie->designation,
             'materiel_categorie_id' => $categorie->id,
-            'type_unite_id' => ImputationBusiness::UNITE_PIECE,
-            'unite' => 'pièce',
+            'a_heures_utilisation' => false,
             'disponible_intervention' => false,
             'nb_lignes' => 2,
             'quantite' => 6.5,
+            'heures_utilisation' => 1.5,
         ], $types[$type->id]);
         $this->assertSame(0, $types[$typeInutilise->id]['quantite']);
+        $this->assertSame(0, $types[$typeInutilise->id]['heures_utilisation']);
         $this->assertFalse($types->has($vehicule->id));
         $this->assertFalse($types->has($hangar->id));
     }

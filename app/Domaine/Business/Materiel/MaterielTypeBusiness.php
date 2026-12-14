@@ -49,6 +49,7 @@ class MaterielTypeBusiness
     if (in_array($product['type'], [self::TYPE_VEHICULE, self::TYPE_HANGAR], true)) {
       // Un véhicule est engagé par ses articles, jamais comme matériel d'intervention.
       $product['disponible_intervention'] = false;
+      $product['a_heures_utilisation'] = false;
     }
 
     $order = DB::table('materiel_types')->max('id');
@@ -104,6 +105,7 @@ class MaterielTypeBusiness
     if (in_array($data['type'], [self::TYPE_VEHICULE, self::TYPE_HANGAR], true)) {
       // Un véhicule est engagé par ses articles, jamais comme matériel d'intervention.
       $data['disponible_intervention'] = false;
+      $data['a_heures_utilisation'] = false;
     }
 
     if (!$data['est_numerote']) {
@@ -142,14 +144,6 @@ class MaterielTypeBusiness
       Article::where('materiel_type_id', $id)->nonSupprimes()->exists()
     ) {
       throw new ArrayException([], "Impossible de désactiver un type qui a encore du matériel");
-    }
-
-    // Changer l'unité changerait le sens des quantités déjà saisies.
-    if (
-      isset($data['type_unite_id']) && (int) $data['type_unite_id'] !== $existant->type_unite_id &&
-      InterventionMateriel::where('materiel_type_id', $id)->exists()
-    ) {
-      throw new ArrayException([], "Impossible de changer l'unité : ce type est déjà utilisé en intervention");
     }
 
     MaterielType::whereId($id)

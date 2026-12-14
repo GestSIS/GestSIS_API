@@ -154,18 +154,39 @@ class InterventionMaterielTest extends TestCase
     {
         // Non disponible en intervention : accepté quand même, une saisie hors ligne
         // ne doit pas rester bloquée parce que le type a été décoché entre-temps.
-        $type = MaterielType::factory()->create(['type_unite_id' => ImputationBusiness::UNITE_HEURE]);
+        $type = MaterielType::factory()->create(['a_heures_utilisation' => true]);
 
         $this->json('POST', "/api/v2/interventions/{$this->interventionId}/materiels", [
-            'materiels' => [['materiel_type_id' => $type->id, 'quantite' => 2]],
+            'materiels' => [['materiel_type_id' => $type->id, 'quantite' => 2, 'heures_utilisation' => 6.5]],
         ], ['Sis-Key' => 1])
             ->assertStatus(201)
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.materiel_type_id', $type->id)
             ->assertJsonPath('data.0.materiel_id', null)
             ->assertJsonPath('data.0.designation', $type->designation)
-            ->assertJsonPath('data.0.type_unite_id', ImputationBusiness::UNITE_HEURE)
-            ->assertJsonPath('data.0.unite_abreviation', 'h');
+            ->assertJsonPath('data.0.quantite', '2.00')
+            ->assertJsonPath('data.0.heures_utilisation', '6.50')
+            ->assertJsonPath('data.0.a_heures_utilisation', true)
+            ->assertJsonPath('data.0.unite_abreviation', 'pce');
+    }
+
+    public function testModifierLesHeuresDUtilisation(): void
+    {
+        $type = MaterielType::factory()->create(['a_heures_utilisation' => true]);
+        $ligne = InterventionMateriel::factory()->pourType($type)->create([
+            'intervention_id' => $this->interventionId, 'quantite' => 2, 'heures_utilisation' => 6.5,
+        ]);
+        $modifier = fn (array $valeurs) => $this->json('PUT', "/api/v2/interventions/{$this->interventionId}/materiels", [
+            'materiels' => [['id' => $ligne->id, ...$valeurs]],
+        ], ['Sis-Key' => 1]);
+
+        // Le mobile n'envoie que la quantité : les heures sont conservées.
+        $modifier(['quantite' => 3])->assertStatus(200)
+            ->assertJsonPath('data.0.quantite', '3.00')->assertJsonPath('data.0.heures_utilisation', '6.50');
+        $modifier(['quantite' => 3, 'heures_utilisation' => 8])->assertStatus(200)->assertJsonPath('data.0.heures_utilisation', '8.00');
+        $modifier(['quantite' => 3, 'heures_utilisation' => null])->assertStatus(200)->assertJsonPath('data.0.heures_utilisation', null);
+        $modifier(['quantite' => 3, 'heures_utilisation' => -1])->assertStatus(422)->assertJsonValidationErrors('materiels.0.heures_utilisation');
+        $modifier(['quantite' => 3, 'heures_utilisation' => 10000])->assertStatus(422)->assertJsonValidationErrors('materiels.0.heures_utilisation');
     }
 
     public function testAncienMaterielSansUniteRenvoieSaDesignationEtPiece(): void
