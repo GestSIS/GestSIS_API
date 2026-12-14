@@ -87,4 +87,19 @@ class VehiculeTest extends TestCase
         $this->assertFalse($data->firstWhere('id', $indisponible->id)['disponible_intervention']);
         $this->assertNotNull($data->firstWhere('id', $supprime->id)['supprime_le']);
     }
+
+    public function testVehiculesSuiventLOrdreDeLeurEmplacement(): void
+    {
+        $max = (int) Emplacement::max('tri');
+        $sansEmplacement = $this->creerVehicule();
+        $second = $this->creerVehicule();
+        $premier = $this->creerVehicule();
+        Emplacement::factory()->create(['article_id' => $second->id, 'tri' => $max + 2]);
+        Emplacement::factory()->create(['article_id' => $premier->id, 'tri' => $max + 1]);
+
+        $ids = $this->json('GET', '/api/v2/vehicules')->assertStatus(200)->json('data.*.id');
+
+        $attendu = [$premier->id, $second->id, $sansEmplacement->id];
+        $this->assertSame($attendu, array_values(array_intersect($ids, $attendu)));
+    }
 }
