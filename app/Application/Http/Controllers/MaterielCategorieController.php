@@ -11,7 +11,7 @@ class MaterielCategorieController extends Controller
 
     public function index()
     {
-        $categories = MaterielCategorie::all();
+        $categories = MaterielCategorie::orderBy('tri')->get();
 
         return response()->json(['data' => $categories]);
     }
@@ -38,6 +38,19 @@ class MaterielCategorieController extends Controller
 
         $categorie = CategorieBusiness::editCategorie($id, $data);
         return response()->json(['data' => $categorie]);
+    }
+
+    /**
+     * Déplace la catégorie et renvoie toutes les catégories, car d'autres sont décalées
+     */
+    public function updateTri(Request $request, int $id)
+    {
+        $data = $request->validate([
+            'tri' => 'required|integer|exists:materiel_categories,tri',
+        ]);
+
+        CategorieBusiness::moveCategorie($id, $data['tri']);
+        return $this->index();
     }
 
     public function destroy($id)

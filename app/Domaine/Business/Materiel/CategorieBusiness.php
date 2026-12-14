@@ -11,23 +11,27 @@ class CategorieBusiness
 {
 
   /**
-   * Create a new categorie
+   * Create a new categorie, à la fin de son groupe
    * @param array $categorie Properties of the new categorie
    * @return \App\Models\MaterielCategorie
    */
   public static function createCategorie($categorie)
   {
-    $order = DB::table('materiel_categories')->max('id');
-    return MaterielCategorie::create([
-      'designation' => $categorie['designation'] ?? '',
-      'parent_id' => $categorie['parent_id'] ?? null,
-      'couleur_id' => $categorie['couleur_id'],
-      'tri' => ($order ?? 0) + 1,
-    ]);
+    return DB::transaction(function () use ($categorie) {
+      $nouvelle = MaterielCategorie::create([
+        'designation' => $categorie['designation'] ?? '',
+        'parent_id' => $categorie['parent_id'] ?? null,
+        'couleur_id' => $categorie['couleur_id'],
+        'tri' => MaterielCategorie::max('tri') + 1,
+      ]);
+      self::renumberCategories();
+      return $nouvelle->refresh();
+    });
   }
 
   /**
-   * Edit basic informations of an existing categorie
+   * Edit basic informations of an existing categorie. Un changement de parent place la
+   * catégorie à la fin de son nouveau groupe.
    * @param integer $id ID of the categorie to edit
    * @param array $data Properties of the categorie to modify
    */
@@ -35,13 +39,19 @@ class CategorieBusiness
   {
     self::assertNoCycle((int) $id, isset($data['parent_id']) ? (int) $data['parent_id'] : null);
 
-    MaterielCategorie::whereId($id)->limit(1)->update([
-      'designation' => $data['designation'],
-      'parent_id' => $data['parent_id'],
-      'couleur_id' => $data['couleur_id']
-    ]);
-
-    return MaterielCategorie::find($id);
+    return DB::transaction(function () use ($id, $data) {
+      $categorie = MaterielCategorie::findOrFail($id);
+      $categorie->update([
+        'designation' => $data['designation'],
+        'parent_id' => $data['parent_id'],
+        'couleur_id' => $data['couleur_id']
+      ]);
+      if ($categorie->wasChanged('parent_id')) {
+        $categorie->update(['tri' => MaterielCategorie::max('tri') + 1]);
+        self::renumberCategories();
+      }
+      return $categorie->fresh();
+    });
   }
 
   /**
@@ -73,17 +83,45 @@ class CategorieBusiness
     ) {
       throw new ArrayException([], "Veuillez d'abord supprimer les catégories ou matériels types enfant");
     }
-    return MaterielCategorie::whereId($id)->delete();
+    return DB::transaction(function () use ($id) {
+      $deleted = MaterielCategorie::findOrFail($id)->delete();
+      self::renumberCategories();
+      return $deleted;
+    });
   }
 
   /**
-   * Reorder an existing categorie
-   * @param integer $id ID of the categorie to reorder
-   * @param array $reorder Infos about the reordering
+   * Place la catégorie, avec ses sous-catégories, à la position $tri : celles situées entre
+   * son ancienne et sa nouvelle position sont décalées d'un cran.
    */
-  public static function reorderCategorie($id, $reorder)
+  public static function moveCategorie(int $id, int $tri): void
   {
-    // TODO: a réimplémenter
-    // self::reorder("categorie", $id, $reorder);
+    DB::transaction(function () use ($id, $tri) {
+      $categorie = MaterielCategorie::lockForUpdate()->findOrFail($id);
+      if ($tri < $categorie->tri) {
+        MaterielCategorie::whereBetween('tri', [$tri, $categorie->tri - 1])->increment('tri');
+      } else {
+        MaterielCategorie::whereBetween('tri', [$categorie->tri + 1, $tri])->decrement('tri');
+      }
+      $categorie->update(['tri' => $tri]);
+      self::renumberCategories();
+    });
+  }
+
+  /**
+   * Renumérote les catégories de 1 à n dans l'ordre de l'arbre : chacune est suivie de ses
+   * sous-catégories. Trier par `tri` suffit ainsi à les afficher dans le bon ordre.
+   */
+  private static function renumberCategories(): void
+  {
+    $byParent = MaterielCategorie::orderBy('tri')->get()->groupBy('parent_id');
+    $tri = 0;
+    $walk = function (?int $parentId) use (&$walk, &$tri, $byParent): void {
+      foreach ($byParent->get($parentId ?? '', []) as $categorie) {
+        $categorie->update(['tri' => ++$tri]);
+        $walk($categorie->id);
+      }
+    };
+    $walk(null);
   }
 }

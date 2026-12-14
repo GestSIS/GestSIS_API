@@ -758,6 +758,7 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
     Route::group(['middleware' => 'jwtTokenRole:materiel.config'], function () {
         Route::apiResource('couleurs', CouleurController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('materiel-categories', MaterielCategorieController::class)->only(['store', 'update', 'destroy']);
+        Route::put('materiel-categories/{id}/tri', [MaterielCategorieController::class, 'updateTri']);
         Route::apiResource('materiel-types', MaterielTypeController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('batterie-types', BatterieTypeController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('tuyau-diametres', TuyauDiametreController::class)->only(['store', 'update', 'destroy']);
