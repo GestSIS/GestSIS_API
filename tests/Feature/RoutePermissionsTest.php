@@ -68,5 +68,6 @@ class RoutePermissionsTest extends TestCase
         $this->assertContains('jwtTokenRole:intervention.config', $this->middlewaresPour('GET', '/api/v2/materiels/migration'));
         $this->assertContains('jwtTokenRole:intervention.config', $this->middlewaresPour('POST', '/api/v2/materiels/1/migrer'));
         $this->assertContains('jwtTokenRole:intervention.config', $this->middlewaresPour('POST', '/api/v2/materiels/1/migrer-vehicule'));
+        $this->assertContains('jwtTokenRole:intervention.config', $this->middlewaresPour('DELETE', '/api/v2/materiels/1/lignes'));
     }
 }

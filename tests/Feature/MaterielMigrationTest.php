@@ -278,6 +278,25 @@ class MaterielMigrationTest extends TestCase
         $this->assertModelExists($ligne);
     }
 
+    public function testSupprimerLesLignesDUnMateriel(): void
+    {
+        $materiel = $this->materiel();
+        $autre = $this->materiel();
+        // L'historique est imputé : la suppression doit passer quand même.
+        $intervention = Intervention::factory()->create(['statut' => InterventionBusiness::INTERVENTION_STATUT_IMPUTE]);
+        $this->ligne($intervention, $materiel, 2);
+        $this->ligne(Intervention::factory()->create(), $materiel, 4);
+        $conservee = $this->ligne($intervention, $autre, 1);
+
+        $this->json('DELETE', "/api/v2/materiels/{$materiel->id}/lignes", [], ['Sis-Key' => 1])->assertNoContent();
+
+        $this->assertDatabaseMissing('intervention_materiel', ['materiel_id' => $materiel->id]);
+        $this->assertModelExists($conservee);
+        $this->assertModelExists($intervention);
+        $this->assertModelExists($materiel);
+        $this->json('DELETE', '/api/v2/materiels/999999/lignes', [], ['Sis-Key' => 1])->assertNotFound();
+    }
+
     public function testListeDeMigration(): void
     {
         $utilise = $this->materiel();

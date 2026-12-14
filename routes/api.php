@@ -580,6 +580,7 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
         Route::get('materiels/migration', [MaterielMigrationController::class, 'index']);
         Route::post('materiels/{id}/migrer', [MaterielMigrationController::class, 'migrer']);
         Route::post('materiels/{id}/migrer-vehicule', [MaterielMigrationController::class, 'migrerVehicule']);
+        Route::delete('materiels/{id}/lignes', [MaterielMigrationController::class, 'supprimerLignes']);
         Route::apiResource('stat-intervention', StatInterventionController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('intervention-traitement', InterventionTraitementController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('telephones', TelephoneController::class)->only(['store', 'update', 'destroy']);

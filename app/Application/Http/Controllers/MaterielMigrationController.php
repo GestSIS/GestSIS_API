@@ -148,4 +148,15 @@ class MaterielMigrationController extends Controller
 
         return response()->json(null, 204);
     }
+
+    /**
+     * Retire des interventions, imputées comprises, un matériel qui ne correspond à rien.
+     */
+    public function supprimerLignes(int $id): JsonResponse
+    {
+        Materiel::findOrFail($id);
+        InterventionMateriel::where('materiel_id', $id)->delete();
+
+        return response()->json(null, 204);
+    }
 }
