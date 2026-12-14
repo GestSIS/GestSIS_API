@@ -364,6 +364,9 @@ class ArticleBusiness
           'est_etiquete' => $emplacementData['est_etiquete'] ?? false,
           'est_compartimentable' => $emplacementData['est_compartimentable'] ?? false,
         ]);
+        if ($emplacementRepresentee->wasChanged('parent_id')) {
+          TreeOrder::moveToEnd($emplacementRepresentee);
+        }
       }
 
       return $article['id'];

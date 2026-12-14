@@ -3,6 +3,7 @@
 namespace App\Application\Http\Controllers;
 
 use App\Domaine\Business\Materiel\CategorieBusiness;
+use App\Domaine\Business\Materiel\TreeOrder;
 use App\Models\MaterielCategorie;
 use Illuminate\Http\Request;
 
@@ -49,7 +50,7 @@ class MaterielCategorieController extends Controller
             'tri' => 'required|integer|exists:materiel_categories,tri',
         ]);
 
-        CategorieBusiness::moveCategorie($id, $data['tri']);
+        TreeOrder::move(MaterielCategorie::class, $id, $data['tri']);
         return $this->index();
     }
 

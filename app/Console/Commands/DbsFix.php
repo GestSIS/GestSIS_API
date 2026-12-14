@@ -4,11 +4,13 @@ namespace App\Console\Commands;
 
 use App\Domaine\Business\ImputationBusiness;
 use App\Domaine\Business\Materiel\MaterielTypeBusiness;
+use App\Domaine\Business\Materiel\TreeOrder;
 use App\Models\Article;
 use App\Models\AvsParam;
 use App\Models\Commune;
 use App\Models\Decompte;
 use App\Models\Ecriture;
+use App\Models\Emplacement;
 use App\Models\Fonction;
 use App\Models\Localite;
 use App\Models\LocaliteSis;
@@ -58,7 +60,9 @@ class DbsFix extends Command
         Sis::each(function ($db) {
             printf("Fix db=" . Sis::connection($db) . "\n");
 
-            // TODO: When needed
+            // Numérote les emplacements de 1 à n dans l'ordre de l'arbre, en gardant l'ordre
+            // actuel dans chaque parent. Peut être relancé sans effet.
+            TreeOrder::renumber(Emplacement::class);
 
             printf("\n");
         });

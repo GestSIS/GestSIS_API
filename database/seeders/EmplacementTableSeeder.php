@@ -2,6 +2,8 @@
 
 namespace Database\Seeders;
 
+use App\Domaine\Business\Materiel\TreeOrder;
+use App\Models\Emplacement;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
@@ -98,5 +100,6 @@ class EmplacementTableSeeder extends Seeder
             }
         }
         DB::table('emplacements')->insert($sousEmplacements);
+        TreeOrder::renumber(Emplacement::class);
     }
 }

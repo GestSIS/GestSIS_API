@@ -18,19 +18,6 @@ return new class extends Migration
         Schema::table('materiel_categories', function (Blueprint $table) {
             $table->dropUnique(['tri']);
         });
-
-        $byParent = DB::table('materiel_categories')
-            ->get(['id', 'parent_id', 'designation'])
-            ->sort(fn (object $a, object $b) => strnatcasecmp(Str::ascii($a->designation), Str::ascii($b->designation)))
-            ->groupBy('parent_id');
-        $tri = 0;
-        $walk = function (?int $parentId) use (&$walk, &$tri, $byParent): void {
-            foreach ($byParent->get($parentId ?? '', []) as $categorie) {
-                DB::table('materiel_categories')->where('id', $categorie->id)->update(['tri' => ++$tri]);
-                $walk($categorie->id);
-            }
-        };
-        $walk(null);
     }
 
     public function down(): void

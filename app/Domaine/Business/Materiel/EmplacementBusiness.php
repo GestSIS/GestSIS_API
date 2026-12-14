@@ -22,7 +22,7 @@ class EmplacementBusiness
   }
 
   /**
-   * Create a new emplacement
+   * Create a new emplacement, à la fin de son parent
    * @param array $emplacement Properties of the new emplacement, avec
    * éventuellement un sous-objet hangar (rue, no_rue, localite_id) si cet emplacement
    * représente un hangar (bâtiment)
@@ -30,9 +30,20 @@ class EmplacementBusiness
    */
   public static function createEmplacement($emplacement)
   {
-    $order = DB::table('emplacements')->max('id');
+    return DB::transaction(function () use ($emplacement) {
+      $created = self::insertEmplacement($emplacement);
+      TreeOrder::renumber(Emplacement::class);
+      return self::getEmplacement($created->id);
+    });
+  }
+
+  /**
+   * Insère l'emplacement sans renuméroter l'arbre : à l'appelant de le faire ensuite.
+   */
+  private static function insertEmplacement(array $emplacement): Emplacement
+  {
     $emplacement['remarque'] ??= '';
-    $emplacement['tri'] = ($order ?? 0) + 1;
+    $emplacement['tri'] = Emplacement::max('tri') + 1;
 
     self::assertParentActif(
       isset($emplacement['parent_id']) ? (int) $emplacement['parent_id'] : null,
@@ -52,7 +63,7 @@ class EmplacementBusiness
       Hangar::create(['id' => $created->id, ...$hangar]);
     }
 
-    return Emplacement::with(['article', 'hangar'])->find($created->id);
+    return $created;
   }
 
   /**
@@ -63,17 +74,18 @@ class EmplacementBusiness
    */
   public static function createEmplacementPourArticle(Article $article, array $emplacementData): Emplacement
   {
-    $order = DB::table('emplacements')->max('id');
-    return Emplacement::create([
+    $emplacement = Emplacement::create([
       'designation' => $article->designation,
       'remarque' => $article->remarque,
-      'tri' => ($order ?? 0) + 1,
+      'tri' => Emplacement::max('tri') + 1,
       'couleur_id' => $emplacementData['couleur_id'],
       'parent_id' => $emplacementData['parent_id'] ?? null,
       'est_etiquete' => $emplacementData['est_etiquete'] ?? false,
       'est_compartimentable' => $emplacementData['est_compartimentable'] ?? false,
       'article_id' => $article->id,
     ]);
+    TreeOrder::renumber(Emplacement::class);
+    return $emplacement->refresh();
   }
 
   /**
@@ -183,7 +195,7 @@ class EmplacementBusiness
   }
 
   /**
-   * Edit an existing emplacement
+   * Edit an existing emplacement. Un changement de parent le place à la fin de son nouveau parent.
    * @param integer $id ID of the emplacement to edit
    * @param array $data Properties of the emplacement to modify
    */
@@ -212,16 +224,20 @@ class EmplacementBusiness
     $hangar = $data['hangar'] ?? null;
     unset($data['hangar']);
 
-    Emplacement::whereId($id)
-      ->update($data);
+    DB::transaction(function () use ($emplacement, $data, $hangar) {
+      $emplacement->update($data);
+      if ($emplacement->wasChanged('parent_id')) {
+        TreeOrder::moveToEnd($emplacement);
+      }
 
-    if ($hangar !== null) {
-      // Le middleware ConvertEmptyStringsToNull transforme les champs texte vides
-      // en null ; rue/no_rue sont NOT NULL (avec défaut '') en base.
-      $hangar['rue'] ??= '';
-      $hangar['no_rue'] ??= '';
-      Hangar::updateOrCreate(['id' => $id], $hangar);
-    }
+      if ($hangar !== null) {
+        // Le middleware ConvertEmptyStringsToNull transforme les champs texte vides
+        // en null ; rue/no_rue sont NOT NULL (avec défaut '') en base.
+        $hangar['rue'] ??= '';
+        $hangar['no_rue'] ??= '';
+        Hangar::updateOrCreate(['id' => $emplacement->id], $hangar);
+      }
+    });
 
     return Emplacement::with(['article', 'hangar'])->find($id);
   }
@@ -262,7 +278,7 @@ class EmplacementBusiness
       $created = [];
       $copier = function (int $fromParentId, int $toParentId) use (&$copier, &$created, $childrenByParent) {
         foreach ($childrenByParent->get($fromParentId, collect()) as $enfant) {
-          $copie = self::createEmplacement([
+          $copie = self::insertEmplacement([
             'designation' => $enfant->designation,
             'remarque' => $enfant->remarque,
             'est_etiquete' => $enfant->est_etiquete,
@@ -272,13 +288,14 @@ class EmplacementBusiness
             'statut' => true,
             ...($enfant->hangar !== null ? ['hangar' => $enfant->hangar->only(['rue', 'no_rue', 'localite_id'])] : []),
           ]);
-          $created[] = $copie;
+          $created[] = $copie->id;
           $copier($enfant->id, $copie->id);
         }
       };
       $copier($sourceId, $cibleId);
+      TreeOrder::renumber(Emplacement::class);
 
-      return $created;
+      return Emplacement::with(['article', 'hangar'])->whereIn('id', $created)->orderBy('tri')->get()->all();
     });
   }
 
@@ -300,6 +317,10 @@ class EmplacementBusiness
     if ($emplacement->article_id !== null) {
       throw new ArrayException([], "Cet emplacement est lié à un véhicule, il ne peut être supprimé qu'en supprimant le véhicule");
     }
-    return Emplacement::whereId($id)->delete();
+    return DB::transaction(function () use ($emplacement) {
+      $deleted = $emplacement->delete();
+      TreeOrder::renumber(Emplacement::class);
+      return $deleted;
+    });
   }
 }

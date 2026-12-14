@@ -14,10 +14,10 @@ class EmplacementTest extends TestCase
 {
     use DatabaseTransactions;
 
-    public function testStoreEmplacementComputesTriFromEmplacementsTable(): void
+    public function testStoreEmplacementIsNumberedLast(): void
     {
         $couleur = Couleur::factory()->create();
-        $maxBefore = (int) (Emplacement::max('id') ?? 0);
+        $count = Emplacement::count();
 
         $response = $this->json('POST', '/api/v2/emplacements', [
             'designation' => 'Armoire A',
@@ -29,12 +29,11 @@ class EmplacementTest extends TestCase
         ], ['Sis-Key' => 1]);
 
         $response->assertStatus(201);
-        // tri doit être calculé sur la table emplacements (et non materiel_categories)
-        $this->assertSame($maxBefore + 1, $response->json('data.tri'));
+        $this->assertSame($count + 1, $response->json('data.tri'));
         $this->assertDatabaseHas('emplacements', [
             'id' => $response->json('data.id'),
             'designation' => 'Armoire A',
-            'tri' => $maxBefore + 1,
+            'tri' => $count + 1,
         ]);
     }
 

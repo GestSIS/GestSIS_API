@@ -3,6 +3,7 @@
 namespace App\Application\Http\Controllers;
 
 use App\Domaine\Business\Materiel\EmplacementBusiness;
+use App\Domaine\Business\Materiel\TreeOrder;
 use App\Models\Emplacement;
 use Illuminate\Http\Request;
 
@@ -15,7 +16,7 @@ class EmplacementController extends Controller
      */
     public function index()
     {
-        $emplacements = Emplacement::with(['article', 'hangar'])->get();
+        $emplacements = Emplacement::with(['article', 'hangar'])->orderBy('tri')->get();
         return response()->json(['data' => $emplacements]);
     }
 
@@ -59,6 +60,19 @@ class EmplacementController extends Controller
 
         $emplacement = EmplacementBusiness::editEmplacement($id, $data);
         return response()->json(['data' => $emplacement]);
+    }
+
+    /**
+     * Déplace l'emplacement et renvoie tous les emplacements, car d'autres sont décalés
+     */
+    public function updateTri(Request $request, int $id)
+    {
+        $data = $request->validate([
+            'tri' => 'required|integer|exists:emplacements,tri',
+        ]);
+
+        TreeOrder::move(Emplacement::class, $id, $data['tri']);
+        return $this->index();
     }
 
     /**

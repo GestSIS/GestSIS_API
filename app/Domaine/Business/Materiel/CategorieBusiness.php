@@ -24,7 +24,7 @@ class CategorieBusiness
         'couleur_id' => $categorie['couleur_id'],
         'tri' => MaterielCategorie::max('tri') + 1,
       ]);
-      self::renumberCategories();
+      TreeOrder::renumber(MaterielCategorie::class);
       return $nouvelle->refresh();
     });
   }
@@ -47,8 +47,7 @@ class CategorieBusiness
         'couleur_id' => $data['couleur_id']
       ]);
       if ($categorie->wasChanged('parent_id')) {
-        $categorie->update(['tri' => MaterielCategorie::max('tri') + 1]);
-        self::renumberCategories();
+        TreeOrder::moveToEnd($categorie);
       }
       return $categorie->fresh();
     });
@@ -85,43 +84,8 @@ class CategorieBusiness
     }
     return DB::transaction(function () use ($id) {
       $deleted = MaterielCategorie::findOrFail($id)->delete();
-      self::renumberCategories();
+      TreeOrder::renumber(MaterielCategorie::class);
       return $deleted;
     });
-  }
-
-  /**
-   * Place la catégorie, avec ses sous-catégories, à la position $tri : celles situées entre
-   * son ancienne et sa nouvelle position sont décalées d'un cran.
-   */
-  public static function moveCategorie(int $id, int $tri): void
-  {
-    DB::transaction(function () use ($id, $tri) {
-      $categorie = MaterielCategorie::lockForUpdate()->findOrFail($id);
-      if ($tri < $categorie->tri) {
-        MaterielCategorie::whereBetween('tri', [$tri, $categorie->tri - 1])->increment('tri');
-      } else {
-        MaterielCategorie::whereBetween('tri', [$categorie->tri + 1, $tri])->decrement('tri');
-      }
-      $categorie->update(['tri' => $tri]);
-      self::renumberCategories();
-    });
-  }
-
-  /**
-   * Renumérote les catégories de 1 à n dans l'ordre de l'arbre : chacune est suivie de ses
-   * sous-catégories. Trier par `tri` suffit ainsi à les afficher dans le bon ordre.
-   */
-  private static function renumberCategories(): void
-  {
-    $byParent = MaterielCategorie::orderBy('tri')->get()->groupBy('parent_id');
-    $tri = 0;
-    $walk = function (?int $parentId) use (&$walk, &$tri, $byParent): void {
-      foreach ($byParent->get($parentId ?? '', []) as $categorie) {
-        $categorie->update(['tri' => ++$tri]);
-        $walk($categorie->id);
-      }
-    };
-    $walk(null);
   }
 }

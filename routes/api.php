@@ -741,6 +741,7 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
 
     Route::group(['middleware' => 'jwtTokenRole:materiel.modification'], function () {
         Route::apiResource('emplacements', EmplacementController::class)->only(['store', 'update', 'destroy']);
+        Route::put('emplacements/{id}/tri', [EmplacementController::class, 'updateTri']);
         Route::post('emplacements/{emplacement}/dupliquer-enfants', [EmplacementController::class, 'dupliquerEnfants']);
 
         // Attribution et retour de matériel
