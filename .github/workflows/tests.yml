@@ -41,17 +41,20 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
-      - name: Install Typst and fonts
+      - name: Install Typst, packages and fonts
         run: |
           set -euo pipefail
           wget -q https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz
           tar xf typst-x86_64-unknown-linux-musl.tar.xz
-          mkdir -p typst/fonts
+          mkdir -p typst/fonts typst/packages/preview/payqr-swiss/0.6.0 typst/packages/preview/tiaoma/0.3.0
           mv typst-x86_64-unknown-linux-musl/* typst
           rm -rf typst-x86_64-unknown-linux-musl*
+          wget -q -O- https://packages.typst.org/preview/payqr-swiss-0.6.0.tar.gz | tar xz -C typst/packages/preview/payqr-swiss/0.6.0
+          wget -q -O- https://packages.typst.org/preview/tiaoma-0.3.0.tar.gz | tar xz -C typst/packages/preview/tiaoma/0.3.0
           cd typst/fonts
           wget -q -O DMSans.ttf "https://github.com/googlefonts/dm-fonts/raw/refs/heads/main/Sans/fonts/variable/DMSans%5Bopsz,wght%5D.ttf"
           wget -q -O DMSans-Italic.ttf "https://github.com/googlefonts/dm-fonts/raw/refs/heads/main/Sans/fonts/variable/DMSans-Italic%5Bopsz,wght%5D.ttf"
+          wget -q -O- https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz | tar xz --strip-components=1 liberation-fonts-ttf-2.1.5/LiberationSans-Regular.ttf liberation-fonts-ttf-2.1.5/LiberationSans-Bold.ttf
 
       - name: Wait for MySQL
         run: |
@@ -77,3 +80,4 @@ jobs:
           DB_DATABASE: hs
           TYPST_BIN_PATH: ${{ github.workspace }}/typst/typst
           TYPST_FONT_PATH: ${{ github.workspace }}/typst/fonts
+          TYPST_PACKAGE_PATH: ${{ github.workspace }}/typst/packages

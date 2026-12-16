@@ -48,7 +48,11 @@ class TypstToPdfGenerator
             File::put($directory->path($file), Storage::get($file));
         }
 
-        $result = Process::run(config('typst.bin_path') . " compile $typstFile --font-path=" . config('typst.font_path'));
+        $result = Process::run(
+            config('typst.bin_path') . " compile $typstFile"
+            . ' --font-path=' . config('typst.font_path')
+            . ' --package-path=' . config('typst.package_path')
+        );
 
         if ($result->failed()) {
             $directory->delete();

@@ -39,12 +39,14 @@ RUN set -e ; \
     arm64) TYPST_ARCH=aarch64 ;; \
     *) TYPST_ARCH=x86_64 ;; \
     esac ; \
-    mkdir -p /opt/typst/fonts ; \
+    mkdir -p /opt/typst/fonts /opt/typst/packages ; \
     wget -qO- "https://github.com/typst/typst/releases/download/${TYPST_VERSION}/typst-${TYPST_ARCH}-unknown-linux-musl.tar.xz" \
     | tar xJ -C /opt/typst --strip-components=1 ; \
     cd /opt/typst/fonts ; \
     wget -qO DMSans.ttf "https://github.com/googlefonts/dm-fonts/raw/${DM_FONTS_COMMIT}/Sans/fonts/variable/DMSans%5Bopsz,wght%5D.ttf" ; \
-    wget -qO DMSans-Italic.ttf "https://github.com/googlefonts/dm-fonts/raw/${DM_FONTS_COMMIT}/Sans/fonts/variable/DMSans-Italic%5Bopsz,wght%5D.ttf"
+    wget -qO DMSans-Italic.ttf "https://github.com/googlefonts/dm-fonts/raw/${DM_FONTS_COMMIT}/Sans/fonts/variable/DMSans-Italic%5Bopsz,wght%5D.ttf" ; \
+    wget -qO- "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz" \
+    | tar xz --strip-components=1 liberation-fonts-ttf-2.1.5/LiberationSans-Regular.ttf liberation-fonts-ttf-2.1.5/LiberationSans-Bold.ttf
 
 # Utilisateur non-root avec l'UID/GID de l'hôte : les fichiers créés dans le bind mount lui appartiennent
 ARG UID=1000
