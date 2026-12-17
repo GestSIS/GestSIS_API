@@ -45,7 +45,7 @@ class InterventionFacturationBusiness
     public const SECTION_FORFAIT = -1;
 
     /**
-     * Décision de facturer ou non. Ne pas facturer conserve la préparation : on peut revenir sur la décision.
+     * Décision de facturer ou non. La préparation est toujours conservée : on peut revenir sur la décision.
      */
     public static function modifierStatut(int $interventionId, int $statut): void
     {

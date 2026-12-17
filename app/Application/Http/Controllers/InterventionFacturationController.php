@@ -54,12 +54,12 @@ class InterventionFacturationController extends Controller
     }
 
     /**
-     * Décision de facturer : 1 = à facturer, 2 = ne pas facturer. Le statut 3 (facturée) est
-     * géré par l'émission de la facture.
+     * Décision de facturer : 0 = à décider, 1 = à facturer, 2 = ne pas facturer. Le statut 3
+     * (facturée) est géré par l'émission de la facture.
      */
     public function statut(Request $request, int $interventionId): JsonResponse
     {
-        $data = $request->validate(['statut_facturation' => 'required|integer|in:1,2']);
+        $data = $request->validate(['statut_facturation' => 'required|integer|in:0,1,2']);
 
         InterventionFacturationBusiness::modifierStatut($interventionId, $data['statut_facturation']);
 

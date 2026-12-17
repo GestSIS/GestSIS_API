@@ -178,6 +178,15 @@ class InterventionFacturationTest extends TestCase
         $this->assertModelExists($this->facturation);
     }
 
+    public function testDecisionCanBeResetAndKeepsPreparation(): void
+    {
+        $this->appel('PUT', 'statut-facturation', ['statut_facturation' => 0])
+            ->assertStatus(200)
+            ->assertJsonPath('data.statut_facturation', 0);
+
+        $this->assertModelExists($this->facturation);
+    }
+
     public function testChangingGrilleResetsTarifsOfLignes(): void
     {
         $vehicule = $this->vehicule(['tarif_id' => $this->tarif(TarifBusiness::SECTION_VEHICULE, [ImputationBusiness::UNITE_KM => 2])->id, 'facturation_km' => self::FACTURE]);
