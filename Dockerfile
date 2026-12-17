@@ -1,7 +1,13 @@
-FROM php:8.5-cli
+FROM php:8.6-cli
+
+# pie remplace pecl, absent des images PHP depuis la 8.6
+COPY --from=ghcr.io/php/pie:1.6.4-bin /pie /usr/bin/pie
+
+# 6.4.0 : première version de phpredis qui compile avec PHP 8.6
+ARG PHPREDIS_VERSION=6.4.0RC3
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends zlib1g-dev libpng-dev libzip-dev \
+    && apt-get install -y --no-install-recommends zlib1g-dev libpng-dev libzip-dev libonig-dev \
     # fix pour pdftk
     && mkdir -p /usr/share/man/man1 \
     # dev
@@ -11,15 +17,16 @@ RUN apt-get update \
     # pdftk
     && apt-get install -y --no-install-recommends default-jre-headless \
     libcommons-lang3-java libbcprov-java pdftk-java \
+    # extensions php
+    && docker-php-ext-install gd gmp mbstring pdo_mysql zip \
     # redis
-    && pecl install --onlyreqdeps --force redis \
-    && docker-php-ext-enable redis \
-    # pdo_mysql
-    && docker-php-ext-install gd gmp pdo_mysql zip \
+    && apt-get install -y --no-install-recommends libtool unzip \
+    && pie install --no-interaction phpredis/phpredis:${PHPREDIS_VERSION} \
     # clean up
     && apt-get autoremove -y \
     && apt-get clean \
-    && rm -rf /var/lib/apt/lists/* /tmp/pear/
+    && rm -rf /var/lib/apt/lists/* \
+    ;
 
 # node & npm
 COPY --from=node:26 /usr/local/bin/node /usr/local/bin/node
