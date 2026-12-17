@@ -73,7 +73,7 @@ class TarifTableSeeder extends Seeder
         $deplacement = 'Frais de déplacement';
 
         return [
-            [$personnel, 'Rémunération des hommes engagés', [[$heure, 'Rémunération des hommes engagés', 33]]],
+            [$personnel, 'Rémunération des personnes engagées', [[$heure, 'Rémunération des personnes engagés', 33]]],
 
             [$vehicule, "Véhicule lourd d'intervention", [[$forfait, $taxe, 132], [$heure, $engagement, 132], [$km, $deplacement, 2.60]]],
             [$vehicule, 'VPI', [[$forfait, $taxe, 76], [$heure, $engagement, 76], [$km, $deplacement, 1.10]]],
@@ -83,14 +83,12 @@ class TarifTableSeeder extends Seeder
             // Engins tractés facturés aussi à l'heure. Selon le SIS, ils sont saisis comme véhicule
             // ou comme matériel, et seuls les tarifs de la même section sont proposés.
             [$vehicule, 'Échelle remorquable', [[$forfait, $taxe, 55], [$heure, $engagement, 11]]],
-            [$vehicule, 'Motopompe type 2 ou plus', [[$forfait, $taxe, 55], [$heure, $engagement, 33]]],
             [$vehicule, 'Grand extracteur de fumée (Vogt)', [[$forfait, $taxe, 55], [$heure, $engagement, 40]]],
-            [$materiel, 'Échelle remorquable', [[$piece, $taxe, 55], [$heure, $engagement, 11]]],
+            
             [$materiel, 'Motopompe type 2 ou plus', [[$piece, $taxe, 55], [$heure, $engagement, 33]]],
-            [$materiel, 'Grand extracteur de fumée (Vogt)', [[$piece, $taxe, 55], [$heure, $engagement, 40]]],
-
             [$materiel, 'Génératrice', [[$heure, 'Utilisation, y compris carburant', 22]]],
             [$materiel, 'Petit extracteur de fumée', [[$heure, 'Utilisation, y compris carburant', 22]]],
+
             // Forfait dans le règlement : le matériel se facture par pièce ou par heure
             [$materiel, "Utilisation d'une caméra thermique", [[$piece, 'Forfait', 30]]],
             [$materiel, 'Nettoyage des appareils respiratoires à air comprimé', [[$piece, 'Nettoyage', 16]]],

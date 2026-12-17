@@ -89,12 +89,15 @@ class TarifGrilleTest extends TestCase
 
     public function testSeederCreatesOfficialGrillesOnlyOnce(): void
     {
+        // Une grille déjà en base sous le même nom ne serait pas recréée
+        TarifGrille::query()->update(['designation' => 'Autre']);
+
         $this->seed(TarifTableSeeder::class);
         $this->seed(TarifTableSeeder::class);
 
         $eca = TarifGrille::where('designation', 'Barème ECA Jura 2023')->with('tarifs.composantes')->sole();
         $hydrocarbures = TarifGrille::where('designation', 'Hydrocarbures (RSJU 176.21)')->with('tarifs.composantes')->sole();
-        $this->assertCount(16, $eca->tarifs);
+        $this->assertCount(13, $eca->tarifs);
         $this->assertCount(5, $hydrocarbures->tarifs);
         $this->assertSame(
             ['132.00', '132.00', '2.60'],
