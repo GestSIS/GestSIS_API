@@ -9,13 +9,13 @@ use Illuminate\Console\Command;
 
 /**
  * Ajoute à chaque SIS la catégorie comptable « Facturation » et les grilles de tarifs officielles.
- * Peut être relancée : une catégorie ou une grille déjà présente n'est pas modifiée.
+ * Peut être relancée : les tarifs officiels déjà présents sont remis à jour (cf. TarifTableSeeder).
  */
 class DbsInitFacturation extends Command
 {
     protected $signature = 'dbs:init-facturation {--sis=* : Limiter à ces SIS}';
 
-    protected $description = 'Ajoute la catégorie comptable « Facturation » et les grilles de tarifs officielles';
+    protected $description = 'Ajoute la catégorie comptable « Facturation » et ajoute ou met à jour les grilles de tarifs officielles';
 
     public function handle(): int
     {

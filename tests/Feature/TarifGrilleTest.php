@@ -2,10 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Article;
 use App\Models\Compte;
 use App\Models\EcritureCategorie;
 use App\Models\FacturationParam;
+use App\Models\Intervention;
 use App\Models\InterventionFacturation;
+use App\Models\InterventionVehicule;
+use App\Models\Tarif;
 use App\Models\TarifComposante;
 use App\Models\TarifGrille;
 use Database\Seeders\TarifTableSeeder;
@@ -97,7 +101,7 @@ class TarifGrilleTest extends TestCase
 
         $eca = TarifGrille::where('designation', 'Barème ECA Jura 2023')->with('tarifs.composantes')->sole();
         $hydrocarbures = TarifGrille::where('designation', 'Hydrocarbures (RSJU 176.21)')->with('tarifs.composantes')->sole();
-        $this->assertCount(13, $eca->tarifs);
+        $this->assertCount(15, $eca->tarifs);
         $this->assertCount(5, $hydrocarbures->tarifs);
         $this->assertSame(
             ['132.00', '132.00', '2.60'],
@@ -107,5 +111,45 @@ class TarifGrilleTest extends TestCase
             ['150.00', '165.00', '3.00'],
             $hydrocarbures->tarifs->firstWhere('designation', 'Camion équipé hydrocarbures, sans chauffeur')->composantes->pluck('prix')->all(),
         );
+    }
+
+    public function testSeederUpdatesExistingGrille(): void
+    {
+        TarifGrille::query()->update(['designation' => 'Autre']);
+        $grille = TarifGrille::factory()->create(['designation' => 'Barème ECA Jura 2023']);
+        $personnel = Tarif::factory()->create(['tarif_grille_id' => $grille->id, 'section' => 1, 'designation' => 'Rémunération des hommes engagés']);
+        $vpi = Tarif::factory()->create(['tarif_grille_id' => $grille->id, 'section' => 2, 'designation' => 'VPI', 'actif' => false]);
+        TarifComposante::factory()->create(['tarif_id' => $vpi->id, 'prix' => 1]);
+        $nettoyage = Tarif::factory()->create(['tarif_grille_id' => $grille->id, 'section' => 3, 'designation' => 'Nettoyage des appareils respiratoires à air comprimé']);
+        $echelle = Tarif::factory()->create(['tarif_grille_id' => $grille->id, 'section' => 3, 'designation' => 'Échelle remorquable']);
+        $tarifDuSis = Tarif::factory()->create(['tarif_grille_id' => $grille->id, 'section' => 3, 'designation' => 'Tarif du SIS']);
+
+        $this->seed(TarifTableSeeder::class);
+
+        $this->assertSame('Rémunération des personnes engagées', $personnel->fresh()->designation);
+        $this->assertSame(['76.00', '76.00', '1.10'], $vpi->composantes()->pluck('prix')->all());
+        $this->assertFalse($vpi->fresh()->actif);
+        $this->assertModelMissing($echelle);
+        $this->assertModelExists($nettoyage);
+        $this->assertSame([3, 4], $grille->tarifs()->where('designation', $nettoyage->designation)->pluck('section')->all());
+        $this->assertModelExists($tarifDuSis);
+        $this->assertSame(16, $grille->tarifs()->count());
+    }
+
+    public function testSeederDisablesRemovedTarifUsedByIntervention(): void
+    {
+        TarifGrille::query()->update(['designation' => 'Autre']);
+        $grille = TarifGrille::factory()->create(['designation' => 'Barème ECA Jura 2023']);
+        $motopompe = Tarif::factory()->create(['tarif_grille_id' => $grille->id, 'section' => 2, 'designation' => 'Motopompe type 2 ou plus']);
+        $vehicule = InterventionVehicule::forceCreate([
+            'intervention_id' => Intervention::factory()->create()->id,
+            'vehicule_id' => Article::factory()->create()->id,
+            'tarif_id' => $motopompe->id,
+        ]);
+
+        $this->seed(TarifTableSeeder::class);
+
+        $this->assertFalse($motopompe->fresh()->actif);
+        $this->assertSame($motopompe->id, $vehicule->fresh()->tarif_id);
     }
 }

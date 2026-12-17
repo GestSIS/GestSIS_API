@@ -4,47 +4,89 @@ namespace Database\Seeders;
 
 use App\Domaine\Business\Facturation\TarifBusiness;
 use App\Domaine\Business\ImputationBusiness;
+use App\Domaine\Exceptions\InvalidActionException;
+use App\Models\Tarif;
 use App\Models\TarifGrille;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Grilles de tarifs officielles du canton du Jura pour facturer les interventions.
  */
 class TarifTableSeeder extends Seeder
 {
+    /** Tarifs renommés depuis la première version de la grille : ancienne désignation => nouvelle. */
+    private const TARIFS_ECA_RENOMMES = [
+        'Rémunération des hommes engagés' => 'Rémunération des personnes engagées',
+    ];
+
+    /** Tarifs de la première version qui ne sont plus dans la grille : section et désignation. */
+    private const TARIFS_ECA_RETIRES = [
+        [TarifBusiness::SECTION_VEHICULE, 'Motopompe type 2 ou plus'],
+        [TarifBusiness::SECTION_MATERIEL, 'Échelle remorquable'],
+        [TarifBusiness::SECTION_MATERIEL, 'Grand extracteur de fumée (Vogt)'],
+    ];
+
     /**
-     * Peut être lancé sur la base d'un SIS existant : une grille déjà présente n'est pas recréée.
+     * Peut être relancé sur la base d'un SIS existant : les tarifs officiels sont mis à jour, ceux
+     * ajoutés par le SIS ne sont pas touchés.
      */
     public function run(): void
     {
-        $this->creerGrille('Barème ECA Jura 2023', $this->tarifsEca());
-        $this->creerGrille('Hydrocarbures (RSJU 176.21)', $this->tarifsHydrocarbures());
+        DB::transaction(function (): void {
+            $this->synchroniserGrille('Barème ECA Jura 2023', $this->tarifsEca(), self::TARIFS_ECA_RENOMMES, self::TARIFS_ECA_RETIRES);
+            $this->synchroniserGrille('Hydrocarbures (RSJU 176.21)', $this->tarifsHydrocarbures());
+        });
     }
 
     /**
      * @param array<int, array{int, string, array<int, array{int, string, float}>}> $tarifs section,
      *     désignation, puis les prix : unité, libellé sur la facture et montant
+     * @param array<string, string> $renommes
+     * @param array<int, array{int, string}> $retires section et désignation
      */
-    private function creerGrille(string $designation, array $tarifs): void
+    private function synchroniserGrille(string $designation, array $tarifs, array $renommes = [], array $retires = []): void
     {
-        if (TarifGrille::where('designation', $designation)->exists()) {
-            return;
+        $grille = TarifGrille::where('designation', $designation)->first()
+            ?? TarifBusiness::ajouterGrille(['designation' => $designation, 'actif' => true]);
+
+        foreach ($renommes as $ancienne => $nouvelle) {
+            $grille->tarifs()->where('designation', $ancienne)->update(['designation' => $nouvelle]);
         }
 
-        $grille = TarifBusiness::ajouterGrille(['designation' => $designation, 'actif' => true]);
+        foreach ($retires as [$section, $designationTarif]) {
+            $tarif = $grille->tarifs()->where('section', $section)->where('designation', $designationTarif)->first();
+            if ($tarif !== null) {
+                $this->retirerTarif($tarif);
+            }
+        }
 
         foreach ($tarifs as [$section, $designationTarif, $prix]) {
             $composantes = [];
             foreach ($prix as $tri => [$unite, $libelle, $montant]) {
                 $composantes[] = ['type_unite_id' => $unite, 'designation' => $libelle, 'prix' => $montant, 'tri' => $tri];
             }
+            $data = ['section' => $section, 'designation' => $designationTarif, 'composantes' => $composantes];
 
-            TarifBusiness::ajouterTarif($grille->id, [
-                'section' => $section,
-                'designation' => $designationTarif,
-                'actif' => true,
-                'composantes' => $composantes,
-            ]);
+            $tarif = $grille->tarifs()->where('section', $section)->where('designation', $designationTarif)->first();
+            if ($tarif === null) {
+                TarifBusiness::ajouterTarif($grille->id, [...$data, 'actif' => true]);
+            } else {
+                TarifBusiness::modifierTarif($grille->id, $tarif->id, $data);
+            }
+        }
+    }
+
+    /**
+     * Un tarif choisi dans une intervention ne peut pas être supprimé : il est désactivé.
+     */
+    private function retirerTarif(Tarif $tarif): void
+    {
+        try {
+            TarifBusiness::supprimerTarif($tarif->tarif_grille_id, $tarif->id);
+        } catch (InvalidActionException) {
+            $tarif->update(['actif' => false]);
+            $this->command?->warn("Tarif utilisé dans une intervention, désactivé : {$tarif->designation}");
         }
     }
 
@@ -62,6 +104,7 @@ class TarifTableSeeder extends Seeder
         $personnel = TarifBusiness::SECTION_PERSONNEL;
         $vehicule = TarifBusiness::SECTION_VEHICULE;
         $materiel = TarifBusiness::SECTION_MATERIEL;
+        $travail = TarifBusiness::SECTION_TRAVAIL;
 
         $forfait = ImputationBusiness::UNITE_FORFAIT;
         $heure = ImputationBusiness::UNITE_HEURE;
@@ -88,11 +131,14 @@ class TarifTableSeeder extends Seeder
             [$materiel, 'Motopompe type 2 ou plus', [[$piece, $taxe, 55], [$heure, $engagement, 33]]],
             [$materiel, 'Génératrice', [[$heure, 'Utilisation, y compris carburant', 22]]],
             [$materiel, 'Petit extracteur de fumée', [[$heure, 'Utilisation, y compris carburant', 22]]],
-
-            // Forfait dans le règlement : le matériel se facture par pièce ou par heure
             [$materiel, "Utilisation d'une caméra thermique", [[$piece, 'Forfait', 30]]],
+
             [$materiel, 'Nettoyage des appareils respiratoires à air comprimé', [[$piece, 'Nettoyage', 16]]],
             [$materiel, "Remplissage des bouteilles d'air comprimé", [[$piece, 'Remplissage', 10]]],
+
+            // Forfait dans le règlement : le matériel se facture par pièce ou par heure
+            [$travail, 'Nettoyage des appareils respiratoires à air comprimé', [[$piece, 'Nettoyage', 16]]],
+            [$travail, "Remplissage des bouteilles d'air comprimé", [[$piece, 'Remplissage', 10]]],
         ];
     }
 
