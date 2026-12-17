@@ -44,6 +44,7 @@ class Intervention extends Model
             'sauve_animaux' => 'integer',
             'stat_nb' => 'integer',
             'statut' => 'integer',
+            'statut_facturation' => 'integer',
             'localite_id' => 'integer',
             'intervention_traitement_id' => 'integer',
             'stat_federal_id' => 'integer',
@@ -179,5 +180,29 @@ class Intervention extends Model
     public function exerciceComptable()
     {
         return $this->belongsTo(ExerciceComptable::class);
+    }
+
+    /**
+     * Les fiches de travail liées à l'intervention
+     */
+    public function travaux()
+    {
+        return $this->hasMany(Travail::class);
+    }
+
+    /**
+     * La préparation de la facture
+     */
+    public function facturation()
+    {
+        return $this->hasOne(InterventionFacturation::class);
+    }
+
+    /**
+     * La facture émise
+     */
+    public function facture()
+    {
+        return $this->hasOne(Facture::class);
     }
 }

@@ -24,7 +24,15 @@ class InterventionMateriel extends Model
             'materiel_type_id' => 'integer',
             'intervention_id' => 'integer',
             'a_heures_utilisation' => 'boolean',
+            'tarif_id' => 'integer',
+            'facturation_quantite' => 'integer',
+            'facturation_heures' => 'integer',
         ];
+    }
+
+    public function tarif()
+    {
+        return $this->belongsTo(Tarif::class);
     }
 
     /**

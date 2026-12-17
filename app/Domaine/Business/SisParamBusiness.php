@@ -7,6 +7,9 @@ use App\Models\LocaliteSis;
 use App\Models\SisContact;
 use App\Models\SisParam;
 use Illuminate\Support\Facades\Storage;
+use InvalidArgumentException;
+use Z38\SwissPayment\IBAN;
+use Z38\SwissPayment\IID;
 
 class SisParamBusiness
 {
@@ -14,6 +17,23 @@ class SisParamBusiness
     {
         SisParam::updateOrCreate([], $data);
         return SisParam::first();
+    }
+
+    /**
+     * IBAN suisse ou liechtensteinois valide. Un QR-IBAN (établissement 30000 à 31999) est refusé : il demande
+     * une référence QR, que le bulletin de versement n'a pas, et ne peut pas être débité pour payer un décompte.
+     */
+    public static function estIbanValide(string $iban): bool
+    {
+        try {
+            $ibanVerifie = new IBAN($iban); // format et clé de contrôle
+            $iid = IID::fromIBAN($ibanVerifie); // Suisse ou Liechtenstein seulement
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
+        $etablissement = (int) $iid->format();
+        return $etablissement < 30000 || $etablissement > 31999;
     }
 
     public static function ajouterLocalitesSis($data)

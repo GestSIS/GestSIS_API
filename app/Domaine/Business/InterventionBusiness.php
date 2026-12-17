@@ -4,6 +4,7 @@ namespace App\Domaine\Business;
 
 use App\Application\Typst\TypstTemplate;
 use App\Application\Typst\TypstToPdfGenerator;
+use App\Domaine\Business\Facturation\FactureBusiness;
 use App\Domaine\Business\Materiel\MaterielTypeBusiness;
 use App\Domaine\Exceptions\ArrayException;
 use App\Models\Appel;
@@ -13,6 +14,7 @@ use App\Models\ExerciceComptable;
 use App\Models\Groupe;
 use App\Models\GroupeIntervention;
 use App\Models\Intervention;
+use App\Models\InterventionFacturationPosition;
 use App\Models\InterventionMateriel;
 use App\Models\Jalon;
 use App\Models\InterventionSapeur;
@@ -25,6 +27,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Storage;
 
 class InterventionBusiness
 {
@@ -34,12 +37,16 @@ class InterventionBusiness
     public const INTERVENTION_STATUT_VALIDE = 2;
     public const INTERVENTION_STATUT_IMPUTE = 3;
 
+    /**
+     * Une intervention imputée ou facturée ne se modifie plus.
+     */
     private static function checkIsNotImpute($interventionId)
     {
         $statut = Intervention::findOrFail($interventionId)->statut;
         if ($statut >= self::INTERVENTION_STATUT_IMPUTE) {
             throw new ArrayException([], 'Intervention already impute');
         }
+        FactureBusiness::controlerInterventionModifiable($interventionId);
     }
 
     /**
@@ -221,6 +228,7 @@ class InterventionBusiness
         if ($intervention->statut !== self::INTERVENTION_STATUT_VALIDE) {
             throw new ArrayException([], "Impossible d'annuler la validation de l'intervention.");
         }
+        FactureBusiness::controlerInterventionModifiable($interventionId);
 
         $intervention->update(['statut' => self::INTERVENTION_STATUT_SAISI]);
         return self::INTERVENTION_STATUT_SAISI;
@@ -243,7 +251,14 @@ class InterventionBusiness
         }
 
         $intervention = Intervention::find($interventionId);
-        $intervention->update($data);
+        $intervention->fill($data);
+
+        // Imprimés sur la facture, mais lus dans l'intervention
+        if ($intervention->isDirty(['objet', 'date_debut', 'lieu', 'localite_id'])) {
+            FactureBusiness::controlerInterventionModifiable($interventionId);
+        }
+
+        $intervention->save();
         //TODO Update phase debut
         //TODO Check if date debut changed -> update first phase
 
@@ -258,6 +273,13 @@ class InterventionBusiness
     public static function deleteInterventionById($interventionId)
     {
         self::checkIsNotImpute($interventionId);
+        FactureBusiness::controlerAucuneFacture($interventionId);
+
+        // La préparation de la facture est supprimée en cascade, mais pas les fichiers de ses positions
+        $justificatifs = InterventionFacturationPosition::whereRelation('interventionFacturation', 'intervention_id', $interventionId)
+            ->whereNotNull('justificatif_path')
+            ->pluck('justificatif_path');
+
         InterventionSapeur::where('intervention_id', '=', $interventionId)->delete();
         GroupeIntervention::where('intervention_id', '=', $interventionId)->delete();
         InterventionVehicule::where('intervention_id', '=', $interventionId)->delete();
@@ -269,6 +291,7 @@ class InterventionBusiness
         Jalon::where('intervention_id', '=', $interventionId)->delete();
         TravauxBusiness::supprimerLies('intervention_id', $interventionId);
         Intervention::destroy($interventionId);
+        Storage::delete($justificatifs->all());
         return true;
     }
 
@@ -627,6 +650,7 @@ class InterventionBusiness
     public static function removeMateriels($interventionId, $ids)
     {
         self::checkIsNotImpute($interventionId);
+        FactureBusiness::controlerAucuneFacture($interventionId);
 
         InterventionMateriel::where('intervention_id', $interventionId)
             ->whereIn('id', $ids)
@@ -725,6 +749,7 @@ class InterventionBusiness
     public static function removeVehicules($interventionId, $ids)
     {
         self::checkIsNotImpute($interventionId);
+        FactureBusiness::controlerAucuneFacture($interventionId);
 
         InterventionVehicule::where('intervention_id', $interventionId)
             ->whereIn('vehicule_id', $ids)

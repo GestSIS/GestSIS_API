@@ -62,6 +62,10 @@ use App\Application\Http\Controllers\ExerciceCategorieController;
 use App\Application\Http\Controllers\ExerciceComptableController;
 use App\Application\Http\Controllers\ExerciceController;
 use App\Application\Http\Controllers\ExerciceSmsController;
+use App\Application\Http\Controllers\FacturationParamController;
+use App\Application\Http\Controllers\FactureController;
+use App\Application\Http\Controllers\FactureRappelController;
+use App\Application\Http\Controllers\FactureStatutController;
 use App\Application\Http\Controllers\FonctionController;
 use App\Application\Http\Controllers\FraisIndemniteAnnuelController;
 use App\Application\Http\Controllers\FraisIndemniteAnnuelTypeController;
@@ -75,6 +79,9 @@ use App\Application\Http\Controllers\IndemniteExerciceTypeController;
 use App\Application\Http\Controllers\IndemniteInterventionTypeController;
 use App\Application\Http\Controllers\InterventionAppelsController;
 use App\Application\Http\Controllers\InterventionController;
+use App\Application\Http\Controllers\InterventionFacturationController;
+use App\Application\Http\Controllers\InterventionFacturationPositionController;
+use App\Application\Http\Controllers\InterventionFacturesController;
 use App\Application\Http\Controllers\InterventionGroupesController;
 use App\Application\Http\Controllers\InterventionJalonsController;
 use App\Application\Http\Controllers\InterventionMaterielsController;
@@ -137,6 +144,8 @@ use App\Application\Http\Controllers\SisParamController;
 use App\Application\Http\Controllers\SmsController;
 use App\Application\Http\Controllers\StatFederalController;
 use App\Application\Http\Controllers\StatInterventionController;
+use App\Application\Http\Controllers\TarifController;
+use App\Application\Http\Controllers\TarifGrilleController;
 use App\Application\Http\Controllers\TelephoneController;
 use App\Application\Http\Controllers\TelephoneTypeController;
 use App\Application\Http\Controllers\TravailController;
@@ -216,7 +225,7 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
     });
 
     // Paramètres accessible pour tout droit config
-    Route::group(['middleware' => 'jwtTokenRole:utilisateur.config,sis.config,sapeur.config,organisation.modification,exercice.config,intervention.config,comptabilite.config,controle_medical.config,materiel.config,fiche_travail.config,absence.config,rta.config'], function () {
+    Route::group(['middleware' => 'jwtTokenRole:utilisateur.config,sis.config,sapeur.config,organisation.modification,exercice.config,intervention.config,comptabilite.config,controle_medical.config,materiel.config,fiche_travail.config,absence.config,rta.config,facture.config'], function () {
         Route::apiResource('sis-param', SisParamController::class)->only(['index']);
         Route::apiResource('sis-contacts', SisContactController::class)->only(['index']);
     });
@@ -491,10 +500,14 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
     });
 
     // Interventions
-    Route::group(['middleware' => 'jwtTokenRole:intervention.lecture,comptabilite.lecture'], function () {
+    // Lu aussi par la facturation : tarifs et statuts sont portés par ces lignes
+    Route::group(['middleware' => 'jwtTokenRole:intervention.lecture,comptabilite.lecture,facture.lecture'], function () {
         Route::apiResource('interventions', InterventionController::class)->only(['index', 'show']);
         Route::apiResource('interventions.materiels', InterventionMaterielsController::class)->only(['index']);
         Route::apiResource('interventions.vehicules', InterventionVehiculesController::class)->only(['index']);
+        Route::get('interventions/{id}/travaux', [TravailController::class, 'parIntervention'])->name('api.v2.interventions.travaux');
+    });
+    Route::group(['middleware' => 'jwtTokenRole:intervention.lecture,comptabilite.lecture'], function () {
         Route::apiResource('interventions.missions', InterventionMissionsController::class)->only(['index']);
         Route::apiResource('interventions.appels', InterventionAppelsController::class)->only(['index']);
         Route::apiResource('interventions.sapeurs', InterventionSapeursController::class)->only(['index']);
@@ -505,7 +518,6 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
 
         // Impressions interventions
         Route::get('interventions/{id}/rapport', [InterventionController::class, 'rapport'])->name('api.v2.interventions.rapport');
-        Route::get('interventions/{id}/travaux', [TravailController::class, 'parIntervention'])->name('api.v2.interventions.travaux');
 
         // Statistiques véhicule et matériel
         Route::get('statistiques/{id}/materiel', [InterventionStatistiqueController::class, 'materiel']);
@@ -599,7 +611,7 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
         Route::get('cours-sapeurs/{exerciceComptableId}', [CoursSapeurController::class, 'index']);
     });
 
-    Route::group(['middleware' => 'jwtTokenRole:comptabilite.lecture,fiche_travail.config'], function () {
+    Route::group(['middleware' => 'jwtTokenRole:comptabilite.lecture,fiche_travail.config,facture.lecture,facture.config'], function () {
         Route::apiResource('comptes', CompteController::class)->only(['index']);
         Route::apiResource('ecriture-categories', EcritureCategorieController::class)->only(['index']);
     });
@@ -694,6 +706,64 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
         Route::apiResource('amendes', AmendeController::class)->only(['store']);
 
         Route::apiResource('indemnites-cours-types', IndemniteCoursTypeController::class)->only(['store', 'update', 'destroy']);
+    });
+
+    // Facturation des interventions
+    Route::group(['middleware' => 'jwtTokenRole:facture.lecture,facture.config'], function () {
+        Route::apiResource('facturation-param', FacturationParamController::class)->only(['index']);
+        Route::apiResource('tarif-grilles', TarifGrilleController::class)->only(['index']);
+    });
+    Route::group(['middleware' => 'jwtTokenRole:facture.lecture'], function () {
+        Route::get('interventions-a-facturer', [InterventionFacturationController::class, 'index']);
+    });
+    Route::group(['middleware' => 'jwtTokenRole:facture.lecture,comptabilite.lecture'], function () {
+        Route::get('interventions/{id}/facturation', [InterventionFacturationController::class, 'show']);
+        Route::get('interventions/{id}/facturation/lignes', [InterventionFacturationController::class, 'lignes']);
+        Route::get('interventions/{id}/facturation/apercu', [InterventionFacturationController::class, 'apercu']);
+        Route::get('interventions/{id}/facturation-positions/{positionId}/justificatif', [InterventionFacturationPositionController::class, 'telechargerJustificatif']);
+        Route::apiResource('interventions.factures', InterventionFacturesController::class)->only(['index']);
+
+        Route::apiResource('factures', FactureController::class)->only(['index', 'show']);
+        Route::get('factures/{id}/print', [FactureController::class, 'print']);
+        Route::get('factures/{id}/rappels/{rappelId}/print', [FactureRappelController::class, 'print']);
+    });
+    // La décision de facturer peut se prendre à la validation du rapport, sans préparer la facture
+    Route::group(['middleware' => 'jwtTokenRole:intervention.validation,facture.modification'], function () {
+        Route::put('interventions/{id}/statut-facturation', [InterventionFacturationController::class, 'statut']);
+    });
+    Route::group(['middleware' => 'jwtTokenRole:facture.modification'], function () {
+        // Préparation
+        Route::post('interventions/{id}/facturation', [InterventionFacturationController::class, 'store']);
+        Route::put('interventions/{id}/facturation', [InterventionFacturationController::class, 'update']);
+        Route::put('interventions/{id}/facturation/vehicules/{ligneId}', [InterventionFacturationController::class, 'vehicule']);
+        Route::put('interventions/{id}/facturation/materiels/{ligneId}', [InterventionFacturationController::class, 'materiel']);
+        Route::put('interventions/{id}/facturation/travaux/{travailId}', [InterventionFacturationController::class, 'travail']);
+        Route::post('interventions/{id}/facturation/emission', [InterventionFacturationController::class, 'emettre']);
+        Route::apiResource('interventions.facturation-positions', InterventionFacturationPositionController::class)->only(['store', 'update', 'destroy']);
+        Route::post('interventions/{id}/facturation-positions/{positionId}/justificatif', [InterventionFacturationPositionController::class, 'ajouterJustificatif']);
+        Route::delete('interventions/{id}/facturation-positions/{positionId}/justificatif', [InterventionFacturationPositionController::class, 'supprimerJustificatif']);
+
+        // Factures
+        Route::apiResource('factures', FactureController::class)->only(['destroy']);
+        Route::apiResource('factures.rappels', FactureRappelController::class)->only(['store', 'destroy']);
+        Route::post('factures/{id}/annulation', [FactureStatutController::class, 'annuler']);
+        Route::delete('factures/{id}/annulation', [FactureStatutController::class, 'retablir']);
+        Route::post('factures/{id}/paiement', [FactureStatutController::class, 'payer']);
+        Route::delete('factures/{id}/paiement', [FactureStatutController::class, 'annulerPaiement']);
+    });
+    // Comptabilisation de la facture et de son paiement : droit de la comptabilité
+    Route::group(['middleware' => 'jwtTokenRole:comptabilite.modification'], function () {
+        Route::post('factures/{id}/comptabilisation', [FactureStatutController::class, 'comptabiliser']);
+        Route::delete('factures/{id}/comptabilisation', [FactureStatutController::class, 'annulerComptabilisation']);
+        Route::post('factures/{id}/comptabilisation-paiement', [FactureStatutController::class, 'comptabiliserPaiement']);
+        Route::delete('factures/{id}/comptabilisation-paiement', [FactureStatutController::class, 'annulerComptabilisationPaiement']);
+    });
+    Route::group(['middleware' => 'jwtTokenRole:facture.config'], function () {
+        Route::apiResource('facturation-param', FacturationParamController::class)->only(['store']);
+        Route::apiResource('tarif-grilles', TarifGrilleController::class)->only(['store', 'update', 'destroy']);
+        Route::post('tarif-grilles/{id}/dupliquer', [TarifGrilleController::class, 'dupliquer']);
+        Route::apiResource('tarif-grilles.tarifs', TarifController::class)->only(['store', 'update', 'destroy']);
+        Route::put('tarif-grilles/{grilleId}/tarifs/{id}/tri', [TarifController::class, 'updateTri']);
     });
 
     // Controles médicaux

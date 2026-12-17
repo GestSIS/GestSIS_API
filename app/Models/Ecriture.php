@@ -32,6 +32,7 @@ class Ecriture extends Model
         'ecriture_categorie_id',
         'cours_sapeur_id',
         'travail_id',
+        'facture_id',
 
         'type',
         // Types pour imposition
@@ -53,6 +54,7 @@ class Ecriture extends Model
         // 6. Fiches travails
         // 7. Cours
         // 8. Remboursement à l'employeur ?
+        // 9. Facturation
 
     ];
 
@@ -79,6 +81,7 @@ class Ecriture extends Model
             'decompte_id' => 'integer',
             'cours_sapeur_id' => 'integer',
             'travail_id' => 'integer',
+            'facture_id' => 'integer',
         ];
     }
 

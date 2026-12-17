@@ -2,8 +2,11 @@
 
 namespace App\Domaine\Business;
 
+use App\Domaine\Business\Facturation\FactureBusiness;
 use App\Domaine\Exceptions\ArrayException;
+use App\Domaine\Exceptions\InvalidActionException;
 use App\Models\Exercice;
+use App\Models\FactureLigne;
 use App\Models\Intervention;
 use App\Models\Travail;
 use App\Models\TravailType;
@@ -93,6 +96,11 @@ class TravauxBusiness
         }
 
         $travail->fill($data);
+        if ($travail->isDirty('intervention_id')) {
+            // Le tarif choisi vient de la grille de l'ancienne intervention
+            $travail->tarif_id = null;
+            $travail->facturation = null;
+        }
         $travail->save();
         return $travail;
     }
@@ -105,6 +113,10 @@ class TravauxBusiness
         }
 
         self::controlerModifiable($travail, $sapeurId, $hasValidationExercice, $hasValidationIntervention);
+
+        if (FactureLigne::where('travail_id', $travailId)->exists()) {
+            throw new InvalidActionException(message: "Cette fiche figure sur une facture annulée, supprimez d'abord la facture.");
+        }
 
         Travail::whereId($travailId)->delete();
         return 'ok';
@@ -147,6 +159,7 @@ class TravauxBusiness
         if ($travail->intervention_id !== null) {
             $statut = Intervention::findOrFail($travail->intervention_id)->statut;
             self::controlerStatut($statut === InterventionBusiness::INTERVENTION_STATUT_IMPUTE, false, true);
+            FactureBusiness::controlerInterventionModifiable($travail->intervention_id);
             return $statut === InterventionBusiness::INTERVENTION_STATUT_VALIDE;
         }
 
@@ -235,6 +248,7 @@ class TravauxBusiness
 
         if ($interventionId !== null) {
             $statut = Intervention::findOrFail($interventionId)->statut;
+            FactureBusiness::controlerInterventionModifiable($interventionId);
             return self::controlerStatut($statut === InterventionBusiness::INTERVENTION_STATUT_IMPUTE, $statut === InterventionBusiness::INTERVENTION_STATUT_VALIDE, $hasValidationIntervention);
         }
 

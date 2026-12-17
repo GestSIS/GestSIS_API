@@ -47,6 +47,9 @@ class NewSisDatabaseSeeder extends Seeder
         // Frais
         $this->call(EcritureCategorieTableSeeder::class);
 
+        // Facturation
+        $this->call(TarifTableSeeder::class);
+
         // Controles médicaux
         $this->call(ControleMedicauxTypeTableSeeder::class);
 

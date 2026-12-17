@@ -265,7 +265,21 @@ TYPST_FONT_PATH=/path/to/fonts
 Templates disponibles dans `resources/typst/` :
 - `fiche-sapeur.typ` : Fiche individuelle sapeur
 - `rapport-intervention.typ` : Rapport d'intervention
+- `facture.typ` : Facture d'une intervention et ses rappels, avec bulletin de versement QR
 - `common.typ` : Fonctions et styles communs
+
+Polices à placer dans `TYPST_FONT_PATH` :
+- [DM Sans](https://github.com/googlefonts/dm-fonts) : tous les documents
+- [Liberation Sans](https://github.com/liberationfonts/liberation-fonts/releases) (`LiberationSans-Regular.ttf` et
+  `LiberationSans-Bold.ttf`) : bulletin de versement des factures, dont la norme impose la police
+
+Paquets Typst du bulletin de versement, à placer dans `typst/packages/` (ou `TYPST_PACKAGE_PATH`) :
+
+```bash
+mkdir -p typst/packages/preview/payqr-swiss/0.6.0 typst/packages/preview/tiaoma/0.3.0
+curl -sSL https://packages.typst.org/preview/payqr-swiss-0.6.0.tar.gz | tar xz -C typst/packages/preview/payqr-swiss/0.6.0
+curl -sSL https://packages.typst.org/preview/tiaoma-0.3.0.tar.gz | tar xz -C typst/packages/preview/tiaoma/0.3.0
+```
 
 #### PDFTK (certificats de salaire)
 
@@ -430,7 +444,7 @@ curl -X GET https://api.gestsis.ch/api/sapeurs \
 1. Créer un répertoire temporaire
 2. Copier le template `.typ` + `common.typ` + logo
 3. Écrire les données en JSON
-4. Compiler : `typst compile template.typ --font-path=$TYPST_FONT_PATH`
+4. Compiler : `typst compile template.typ --font-path=$TYPST_FONT_PATH --package-path=typst/packages`
 5. Retourner le PDF généré
 
 **Classe principale** : `App\Application\Typst\TypstToPdfGenerator`

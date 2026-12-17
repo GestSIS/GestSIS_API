@@ -2,6 +2,7 @@
 
 namespace App\Domaine\Business;
 
+use App\Domaine\Business\Facturation\FactureBusiness;
 use App\Domaine\Exceptions\InvalidActionException;
 use App\Domaine\Exceptions\ArrayException;
 use Carbon\Carbon;
@@ -51,6 +52,7 @@ class ImputationBusiness
     public const ECRITURE_MODULE_FICHE_TRAVAIL = 6;
     public const ECRITURE_MODULE_COURS = 7;
     public const ECRITURE_MODULE_REMBOURSEMENT = 8;
+    public const ECRITURE_MODULE_FACTURATION = 9;
 
     // Type de catégorie d'imposition
     public const ECRITURE_CATEGORIE_IMPOSITION_AUTRE = 0; // Non pris en compte (amendes, ...)
@@ -540,6 +542,7 @@ class ImputationBusiness
             throw new ArrayException([], "Intervention introuvable.");
         }
         self::controlerStatusExerciceComptable($intervention->exercice_comptable_id);
+        FactureBusiness::controlerInterventionModifiable($interventionId);
 
         // Vérifier si des écritures sont déjà liées à un décompte
         if (

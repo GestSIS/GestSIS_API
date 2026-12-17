@@ -4,6 +4,7 @@ namespace App\Application\Http\Controllers;
 
 use App\Domaine\Business\SisParamBusiness;
 use App\Models\SisParam;
+use Closure;
 use Illuminate\Http\Request;
 
 class SisParamController extends Controller
@@ -27,7 +28,11 @@ class SisParamController extends Controller
             'email' => 'required|string',
             'localite_id' => 'required|integer',
             'sapeur_id' => 'required|integer',
-            'iban' => 'required|string',
+            'iban' => ['required', 'string', function (string $attribute, string $value, Closure $fail): void {
+                if (!SisParamBusiness::estIbanValide($value)) {
+                    $fail("L'IBAN doit être un IBAN suisse valide (pas un QR-IBAN).");
+                }
+            }],
             'bic' => 'required|string',
         ]);
 
