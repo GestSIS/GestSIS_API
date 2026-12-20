@@ -1,0 +1,3 @@
+# Les workflows ont accès aux secrets de déploiement (clé SSH du serveur) :
+# toute modification de .github/ (CODEOWNERS compris) demande la revue du ou de la propriétaire
+/.github/ @Ph0tonic
