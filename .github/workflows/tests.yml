@@ -4,6 +4,9 @@ on:
   pull_request:
     branches: [ "main" ]
 
+permissions:
+  contents: read
+
 jobs:
   tests:
     name: "PHPUnit"
@@ -26,10 +29,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@2.41.0
         with:
           php-version: "8.6"
           extensions: mbstring, dom, fileinfo, mysql, gd, gmp, zip
@@ -44,17 +49,31 @@ jobs:
       - name: Install Typst, packages and fonts
         run: |
           set -euo pipefail
+          # Téléchargements vérifiés par empreinte SHA-256 (polices DM Sans figées sur un commit)
+          mkdir -p downloads
+          cd downloads
           wget -q https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz
-          tar xf typst-x86_64-unknown-linux-musl.tar.xz
+          wget -q https://packages.typst.org/preview/payqr-swiss-0.6.0.tar.gz
+          wget -q https://packages.typst.org/preview/tiaoma-0.3.0.tar.gz
+          wget -q -O DMSans.ttf "https://github.com/googlefonts/dm-fonts/raw/4412393b7d2de9fe7a92064c2dce9b5af5d7fd26/Sans/fonts/variable/DMSans%5Bopsz,wght%5D.ttf"
+          wget -q -O DMSans-Italic.ttf "https://github.com/googlefonts/dm-fonts/raw/4412393b7d2de9fe7a92064c2dce9b5af5d7fd26/Sans/fonts/variable/DMSans-Italic%5Bopsz,wght%5D.ttf"
+          wget -q https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+          sha256sum -c <<END
+          a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c  typst-x86_64-unknown-linux-musl.tar.xz
+          e467f76c1d20cc039791c1168f4f8ae2254944ecc77eaa55ade940afaa089d3c  payqr-swiss-0.6.0.tar.gz
+          c646c3f41c3f1a062ff1558f070187ac970b7d350f00b31f45133e059c9981be  tiaoma-0.3.0.tar.gz
+          a023f465d2f26d8f56c6e3cac6aece08b7a66eb75b4d75eeef9df838c53c81f6  DMSans.ttf
+          822cdecad823054be9f09811a8bf888b62c8b4aefaf54a41986bcd8e814aaf62  DMSans-Italic.ttf
+          7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0  liberation-fonts-ttf-2.1.5.tar.gz
+          END
+          cd ..
           mkdir -p typst/fonts typst/packages/preview/payqr-swiss/0.6.0 typst/packages/preview/tiaoma/0.3.0
-          mv typst-x86_64-unknown-linux-musl/* typst
-          rm -rf typst-x86_64-unknown-linux-musl*
-          wget -q -O- https://packages.typst.org/preview/payqr-swiss-0.6.0.tar.gz | tar xz -C typst/packages/preview/payqr-swiss/0.6.0
-          wget -q -O- https://packages.typst.org/preview/tiaoma-0.3.0.tar.gz | tar xz -C typst/packages/preview/tiaoma/0.3.0
-          cd typst/fonts
-          wget -q -O DMSans.ttf "https://github.com/googlefonts/dm-fonts/raw/refs/heads/main/Sans/fonts/variable/DMSans%5Bopsz,wght%5D.ttf"
-          wget -q -O DMSans-Italic.ttf "https://github.com/googlefonts/dm-fonts/raw/refs/heads/main/Sans/fonts/variable/DMSans-Italic%5Bopsz,wght%5D.ttf"
-          wget -q -O- https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz | tar xz --strip-components=1 liberation-fonts-ttf-2.1.5/LiberationSans-Regular.ttf liberation-fonts-ttf-2.1.5/LiberationSans-Bold.ttf
+          tar xf downloads/typst-x86_64-unknown-linux-musl.tar.xz --strip-components=1 -C typst
+          tar xzf downloads/payqr-swiss-0.6.0.tar.gz -C typst/packages/preview/payqr-swiss/0.6.0
+          tar xzf downloads/tiaoma-0.3.0.tar.gz -C typst/packages/preview/tiaoma/0.3.0
+          mv downloads/DMSans.ttf downloads/DMSans-Italic.ttf typst/fonts
+          tar xzf downloads/liberation-fonts-ttf-2.1.5.tar.gz --strip-components=1 -C typst/fonts liberation-fonts-ttf-2.1.5/LiberationSans-Regular.ttf liberation-fonts-ttf-2.1.5/LiberationSans-Bold.ttf
+          rm -rf downloads
 
       - name: Wait for MySQL
         run: |

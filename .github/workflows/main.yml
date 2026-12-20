@@ -8,10 +8,15 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   deploy:
     name: "Deploy"
     runs-on: ubuntu-latest
+    environment: production
+    # Lancement manuel possible uniquement depuis main
+    if: github.ref == 'refs/heads/main'
 
     steps:
       - name: Configure SSH
@@ -19,17 +24,24 @@ jobs:
           mkdir -p ~/.ssh/
           echo "$SSH_KEY" > ~/.ssh/staging.key
           chmod 600 ~/.ssh/staging.key
+
+          # Clés du serveur vérifiées et stockées en secret (pas de ssh-keyscan : il ferait
+          # confiance à n'importe quelle clé reçue au moment du déploiement)
+          echo "$KNOWN_HOSTS" >> ~/.ssh/known_hosts
+
           cat >>~/.ssh/config <<END
           Host staging
             HostName $SSH_HOST
             User $SSH_USER
             IdentityFile ~/.ssh/staging.key
-            StrictHostKeyChecking no
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
           END
         env:
-          SSH_USER: ${{ secrets.STAGING_SSH_USER }}
+          SSH_USER: ${{ vars.STAGING_SSH_USER }}
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
-          SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
+          SSH_HOST: ${{ vars.STAGING_SSH_HOST }}
+          KNOWN_HOSTS: ${{ vars.STAGING_KNOWN_HOSTS }}
 
       - name: Checkout the source
         run: ssh staging "cd apis.gestsis.ch && git pull"
