@@ -176,4 +176,53 @@ class IcsTest extends TestCase
         $this->assertStringContainsString('STATUS:CANCELLED', $content);
         $this->assertStringContainsString('TRANSP:TRANSPARENT', $content);
     }
+
+    /**
+     * Test que chaque événement (convoqué, pour info ou annulé) contient un rappel la veille à 18h00,
+     * quelle que soit l'heure de début (y compris lors du passage à l'heure d'été).
+     *
+     * @return void
+     * @throws Exception
+     */
+    public function testIcsShowAddsAlarmTheDayBeforeAtSixPm()
+    {
+        $sapeur = Sapeur::factory()->create();
+        $icsToken = IcsToken::factory()->create(['sapeur_id' => $sapeur->id]);
+
+        $cases = [
+            ['date' => '2027-01-16', 'heure' => '07:30:00', 'statut' => 1, 'convoque' => 1, 'trigger' => '-PT810M'],
+            ['date' => '2027-01-16', 'heure' => '13:30:00', 'statut' => 1, 'convoque' => 0, 'trigger' => '-PT1170M'],
+            ['date' => '2027-01-16', 'heure' => '19:30:00', 'statut' => 0, 'convoque' => 1, 'trigger' => '-PT1530M'],
+            ['date' => '2027-03-28', 'heure' => '07:30:00', 'statut' => 1, 'convoque' => 1, 'trigger' => '-PT750M'],
+        ];
+
+        foreach ($cases as $case) {
+            $exercice = Exercice::factory()->create([
+                'date' => $case['date'],
+                'heure' => $case['heure'],
+                'statut' => $case['statut'],
+            ]);
+            ExerciceSapeur::factory()->create([
+                'sapeur_id' => $sapeur->id,
+                'exercice_id' => $exercice->id,
+                'convoque' => $case['convoque'],
+                'excuse_statut' => 0,
+                'date_excuse' => now(),
+                'remarque' => '',
+                'justificatif_path' => '',
+                'justificatif_filename' => '',
+                'justification' => '',
+            ]);
+        }
+
+        $response = $this->get("/api/v2/ics/test/{$icsToken->token}");
+
+        $response->assertStatus(200);
+        $content = $response->getContent();
+        $this->assertSame(4, substr_count($content, 'BEGIN:VEVENT'));
+        $this->assertSame(4, substr_count($content, 'BEGIN:VALARM'));
+        foreach ($cases as $case) {
+            $this->assertStringContainsString("TRIGGER:{$case['trigger']}\r\n", $content);
+        }
+    }
 }

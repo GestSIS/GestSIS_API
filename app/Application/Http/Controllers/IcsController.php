@@ -51,6 +51,7 @@ class IcsController extends Controller
             ->event($exercices->map(function (Exercice $exercice) use ($convoqueParExerciceId) {
                 $starts = Carbon::parse($exercice->date . ' ' . $exercice->heure, 'Europe/Zurich');
                 $ends = $starts->clone()->addMinutes((int) $exercice->duree);
+                $reminder = $starts->clone()->subDay()->setTime(18, 0);
                 $convoque = (bool) $convoqueParExerciceId->get($exercice->id);
                 $annule = $exercice->statut === 0;
 
@@ -60,10 +61,13 @@ class IcsController extends Controller
                     default => '',
                 };
 
-                $event = Event::create($exercice->designation . $suffixe)
+                $title = $exercice->designation . $suffixe;
+
+                $event = Event::create($title)
                     ->uniqueIdentifier("exercice-{$exercice->id}@gestsis")
                     ->startsAt($starts)
-                    ->endsAt($ends);
+                    ->endsAt($ends)
+                    ->alertMinutesBefore((int) $reminder->diffInMinutes($starts), $title);
 
                 if ($annule) {
                     $event->status(EventStatus::Cancelled)->transparent();
