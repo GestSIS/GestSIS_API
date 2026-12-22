@@ -383,7 +383,15 @@ class PaiementBusiness
         );
         $message->addPayment($paiement);
 
-        return $message->asXml();
+        // La librairie fixe SPSV à 0200 (IG 2.0) : on annonce la version en vigueur, SPS 2026 (IG 2.3)
+        $document = $message->asDom();
+        foreach ($document->getElementsByTagName('ChanlTp') as $channelType) {
+            if ($channelType->nodeValue === 'SPSV') {
+                $channelType->nextSibling->nodeValue = '0203';
+            }
+        }
+
+        return $document->saveXML();
     }
 
     /**

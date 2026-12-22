@@ -723,6 +723,38 @@ class DecompteTest extends TestCase
     }
 
     /**
+     * Le fichier iso20022 annonce la version SPS en vigueur (2.3) et non celle de la librairie (2.0)
+     */
+    public function testIso20022VersionSps()
+    {
+        $decompteId = DB::table('decomptes')->insertGetId([
+            'designation' => 'iso20022 version sps',
+            'date' => '2025-01-31',
+            'exercice_comptable_id' => 2,
+            'deduction' => 0,
+            'avs_total' => 0,
+            'ac_total' => 0,
+            'total' => 20,
+        ]);
+        DB::table('paiements')->insert([
+            'decompte_id' => $decompteId,
+            'sapeur_id' => 1,
+            'solde' => 20,
+            'indemnite' => 0,
+            'frais_forfaitaire' => 0,
+            'frais_effectif' => 0,
+            'autre' => 0,
+            'avs_ac' => 0,
+            'total' => 20,
+        ]);
+
+        $xml = PaiementBusiness::iso20022PourDecompte($decompteId, 'SIS Test', 'UBSWCHZH80A', 'CH51 0022 5225 9529 1301 C');
+
+        $this->assertStringContainsString('<ChanlTp>SPSV</ChanlTp><Id>0203</Id>', $xml);
+        $this->assertStringNotContainsString('<Id>0200</Id>', $xml);
+    }
+
+    /**
      * Un IBAN de sapeur invalide doit lever une ArrayException explicite
      */
     public function testIso20022IbanSapeurInvalide()
