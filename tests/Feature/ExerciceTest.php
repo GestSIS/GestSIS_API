@@ -178,6 +178,20 @@ class ExerciceTest extends TestCase
     }
 
     /**
+     * Le statut ne change que par les routes valider, devalider, annuler et reactiver
+     */
+    public function testUpdateExerciceIgnoresStatut()
+    {
+        $exercice = Exercice::factory()->create(['statut' => 4]); // Imputé
+
+        $this->json('PUT', "/api/v2/exercices/{$exercice->id}", ['designation' => 'Nouveau nom', 'statut' => 3])
+            ->assertStatus(200)
+            ->assertJsonPath('data.statut', 4);
+
+        $this->assertDatabaseHas('exercices', ['id' => $exercice->id, 'designation' => 'Nouveau nom', 'statut' => 4]);
+    }
+
+    /**
      * Test update exercice returns 404 when not found
      */
     public function testUpdateExerciceReturnsErrorWhenNotFound()

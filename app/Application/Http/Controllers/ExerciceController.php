@@ -27,8 +27,11 @@ class ExerciceController extends Controller
         return response()->json(['data' => $exercices]);
     }
 
-    public function absences($exerciceComptableId)
+    public function absences(Request $request, $exerciceComptableId)
     {
+        $perms = $request->attributes->get('permissions', []);
+        $canReadExcuses = in_array('exercice.presence', $perms) || in_array('exercice.validation', $perms);
+
         $absences = ExerciceSapeur::join('exercices', 'exercices.id', '=', 'exercice_sapeur.exercice_id')
             ->join('exercice_categories', 'exercices.exercice_categorie_id', '=', 'exercice_categories.id')
             ->where('exercices.exercice_comptable_id', '=', $exerciceComptableId)
@@ -44,7 +47,9 @@ class ExerciceController extends Controller
                     ->orWhereNotNull('exercice_sapeur.excuse_type_id');
             })
             ->select('exercice_sapeur.*')
-            ->get()->toArray();
+            ->get()
+            ->makeHidden($canReadExcuses ? [] : ExerciceSapeur::PRIVATE_FIELDS)
+            ->toArray();
 
         return response()->json(['data' => $absences]);
     }
@@ -141,9 +146,13 @@ class ExerciceController extends Controller
         return response()->json(['data' => $exercices], 201);
     }
 
-    public function show(int $id)
+    public function show(Request $request, int $id)
     {
+        $perms = $request->attributes->get('permissions', []);
+        $canReadExcuses = in_array('exercice.presence', $perms) || in_array('exercice.validation', $perms);
+
         $exercice = Exercice::with(['sapeurs'])->findOrFail($id);
+        $exercice->sapeurs->makeHidden($canReadExcuses ? [] : ExerciceSapeur::PRIVATE_FIELDS);
         return response()->json(['data' => $exercice]);
     }
 
@@ -156,7 +165,6 @@ class ExerciceController extends Controller
             'communications' => 'string|nullable',
             'designation' => 'string',
             'duree' => 'integer|min:1|max:780',
-            'statut' => 'integer',
             'exercice_categorie_id' => 'integer|exists:exercice_categories,id',
             'localite_id' => 'integer|exists:localites,id'
         ]);
