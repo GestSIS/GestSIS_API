@@ -117,7 +117,7 @@ class AspsmsBusiness
             throw new InvalidActionException([], 'SMS déjà envoyé, annulation impossible');
         }
 
-        return $sms->load('smsNumeros.sapeur');
+        return $sms->load('smsNumeros.sapeur:id,nom,prenom');
     }
 
     /**

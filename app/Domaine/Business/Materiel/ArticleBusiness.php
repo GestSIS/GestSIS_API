@@ -616,7 +616,7 @@ class ArticleBusiness
       // Ni sapeur ni civil actif
       ->whereHas('sapeur', fn ($q) => $q->where('statut_sapeur', '!=', SapeurBusiness::STATUT_ACTIF)
         ->where('statut_civil', '!=', SapeurBusiness::STATUT_ACTIF))
-      ->with(['sapeur', 'materielType'])
+      ->with(['sapeur:id,nom,prenom', 'materielType'])
       ->get();
   }
 

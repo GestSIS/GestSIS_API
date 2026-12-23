@@ -62,7 +62,7 @@ class ControleExecBusiness
 
             self::enregistrerResultats($exec, $tachesById, $tachesData);
 
-            return $exec->load(['controle', 'execTaches.article', 'executeur']);
+            return $exec->load(['controle', 'execTaches.article', 'executeur:id,nom,prenom']);
         });
     }
 
@@ -172,7 +172,7 @@ class ControleExecBusiness
                 ]);
             }
 
-            return $exec->load(['controle', 'execTaches.article', 'executeur']);
+            return $exec->load(['controle', 'execTaches.article', 'executeur:id,nom,prenom']);
         });
     }
 

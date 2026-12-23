@@ -12,7 +12,7 @@ class ControleExecController extends Controller
 {
     public function indexForArticle(int $articleId): JsonResponse
     {
-        $execs = ControleExec::with(['controle', 'execTaches.article', 'executeur'])
+        $execs = ControleExec::with(['controle', 'execTaches.article', 'executeur:id,nom,prenom'])
             ->where('article_id', $articleId)
             ->orderByDesc('executed_at')
             ->get()
@@ -65,7 +65,12 @@ class ControleExecController extends Controller
             'taches.*.remarque'       => 'nullable|string',
         ]);
 
-        return response()->json(['data' => ControleExecBusiness::createExec($controleId, $articleId, $data, $request->attributes->get('sapeurId'))], 201);
+        $sapeurId = $request->attributes->get('sapeurId');
+        if (!$sapeurId) {
+            return response()->json(['message' => 'Permissions insuffisantes'], 403);
+        }
+
+        return response()->json(['data' => ControleExecBusiness::createExec($controleId, $articleId, $data, $sapeurId)], 201);
     }
 
     public function storeMultiple(Request $request, int $controleId): JsonResponse
@@ -85,12 +90,17 @@ class ControleExecController extends Controller
             'executions.*.taches.*.remarque'         => 'nullable|string',
         ]);
 
+        $sapeurId = $request->attributes->get('sapeurId');
+        if (!$sapeurId) {
+            return response()->json(['message' => 'Permissions insuffisantes'], 403);
+        }
+
         $execs = ControleExecBusiness::createExecsMultiple(
             $controleId,
             $data['executed_at'],
             $data['trigger_type'],
             $data['executions'],
-            $request->attributes->get('sapeurId'),
+            $sapeurId,
         );
 
         return response()->json(['data' => $execs]);
