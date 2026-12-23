@@ -270,9 +270,6 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
         // Contrôles médicaux
         Route::apiResource('medecins', MedecinController::class)->only(['index']);
         Route::apiResource('controles-medicaux-types', ControleMedicalTypeController::class)->only(['index']);
-
-        // Heures supp remplacées par les fiches de travail : liste vide pour l'appli mobile
-        Route::get('heure-exercice-types', [ExerciceController::class, 'heureExerciceTypes'])->name('api.v2.heure-exercice-types.index');
     });
 
     // Sapeurs
@@ -403,8 +400,6 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
         Route::post('exercices/presence/{presenceId}', [ConvocationsController::class, 'updatePresence'])->name('api.v2.exercices.presence.update');
         // Convocations groupées
         Route::put('exercices/{id}/convocations', [ConvocationsController::class, 'updateConvocations'])->name('api.v2.exercices.convocations.update');
-
-        // Heures supp
 
         // Mobile
         Route::post('exercices/{id}/presences', [ConvocationsController::class, 'updatePresences'])->name('api.v2.exercices.presences');
@@ -587,7 +582,7 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
     });
     Route::group(['middleware' => 'jwtTokenRole:intervention.config'], function () {
         Route::apiResource('type-intervention', TypeInterventionController::class)->only(['store', 'update', 'destroy']);
-        Route::apiResource('materiels', MaterielController::class)->only(['store', 'update', 'destroy']);
+        Route::apiResource('materiels', MaterielController::class)->only(['destroy']);
         Route::get('materiels/migration', [MaterielMigrationController::class, 'index']);
         Route::post('materiels/{id}/migrer', [MaterielMigrationController::class, 'migrer']);
         Route::post('materiels/{id}/migrer-vehicule', [MaterielMigrationController::class, 'migrerVehicule']);

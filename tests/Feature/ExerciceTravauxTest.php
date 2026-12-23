@@ -97,14 +97,6 @@ class ExerciceTravauxTest extends TestCase
         $this->assertCount(1, $exercice['travaux']);
     }
 
-    public function testTypesHeuresExerciceVidesPourLAppliMobile()
-    {
-        $response = $this->json('GET', '/api/v2/heure-exercice-types');
-
-        $response->assertStatus(200);
-        $this->assertSame([], $response->json('data'));
-    }
-
     public function testPresencesDeLAncienneAppliAvecHeuresAcceptees()
     {
         $response = $this->json('POST', "/api/v2/exercices/{$this->exercice->id}/presences", [

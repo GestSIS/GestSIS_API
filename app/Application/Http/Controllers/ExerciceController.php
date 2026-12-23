@@ -100,15 +100,6 @@ class ExerciceController extends Controller
         ]);
     }
 
-    /**
-     * Les heures supplémentaires sont remplacées par les fiches de travail : la liste reste
-     * disponible, vide, pour l'appli mobile (versions antérieures aux fiches de travail).
-     */
-    public function heureExerciceTypes()
-    {
-        return response()->json(['data' => []]);
-    }
-
     public function store(Request $request)
     {
         $data = $request->validate([

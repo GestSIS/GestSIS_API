@@ -97,26 +97,6 @@ class InterventionParamBusiness
         Telephone::whereId($id)->delete();
     }
 
-    public static function ajouterMateriel($data)
-    {
-        if (!array_key_exists('type_unite_id', $data) || (int) $data['type_unite_id'] === 0) {
-            $data['type_unite_id'] = null;
-        }
-        $materiel = new Materiel();
-        $materiel->fill($data);
-        $materiel->save();
-        return $materiel;
-    }
-
-    public static function modifierMateriel($id, $data)
-    {
-        if (!array_key_exists('type_unite_id', $data) || (int) $data['type_unite_id'] === 0) {
-            $data['type_unite_id'] = null;
-        }
-        Materiel::whereId($id)->limit(1)->update($data);
-        return Materiel::find($id);
-    }
-
     public static function supprimerMateriel($id)
     {
         if (InterventionMateriel::where('materiel_id', $id)->exists()) {
