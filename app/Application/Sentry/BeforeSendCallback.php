@@ -2,6 +2,7 @@
 
 namespace App\Application\Sentry;
 
+use Sentry\Breadcrumb;
 use Sentry\Event;
 use Sentry\EventHint;
 
@@ -51,6 +52,37 @@ class BeforeSendCallback
         // Nettoyer les données extra
         if ($extra = $event->getExtra()) {
             $event->setExtra(self::sanitizeData($extra));
+        }
+
+        // Nettoyer les arguments capturés dans les piles d'appels
+        foreach ($event->getExceptions() as $exception) {
+            foreach ($exception->getStacktrace()?->getFrames() ?? [] as $frame) {
+                $frame->setVars(self::sanitizeData($frame->getVars()));
+            }
+        }
+
+        return $event;
+    }
+
+    /**
+     * Retire la query string des appels HTTP sortants : ASPSMS y reçoit ses identifiants.
+     */
+    public static function beforeBreadcrumb(Breadcrumb $breadcrumb): Breadcrumb
+    {
+        return $breadcrumb->withoutMetadata('http.query')->withoutMetadata('url.full');
+    }
+
+    /**
+     * Même nettoyage pour les spans, qui portent les mêmes données quand le tracing est actif.
+     */
+    public static function beforeSendTransaction(Event $event): Event
+    {
+        foreach ($event->getSpans() as $span) {
+            foreach (['http.query', 'url.full'] as $key) {
+                if ($span->getData($key) !== null) {
+                    $span->setData([$key => '[Filtered]']);
+                }
+            }
         }
 
         return $event;

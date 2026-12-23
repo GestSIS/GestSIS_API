@@ -167,8 +167,9 @@ class AspsmsBusiness
                 'Userkey' => $username,
                 'Password' => $password,
             ])->post(self::WEBAPI_URL . 'ASPSMSDeactivatePendingSMSWithTransactionReferenceNumber', $references);
-        } catch (ConnectionException $e) {
-            throw new ArrayException([], "Erreur lors de la connexion ASPSMS veuillez contacter votre administrateur system", previous: $e);
+        } catch (ConnectionException) {
+            // Exception d'origine non chaînée : elle contient les identifiants (URL et arguments)
+            throw new ArrayException([], "Erreur lors de la connexion ASPSMS veuillez contacter votre administrateur system");
         }
 
         // En cas de succès, la WebAPI renvoie uniquement le nombre de SMS annulés, sinon un ErrorCode
@@ -236,7 +237,7 @@ class AspsmsBusiness
         }
     }
 
-    private static function checkCredit($username, $password)
+    private static function checkCredit(#[\SensitiveParameter] $username, #[\SensitiveParameter] $password)
     {
         try {
             $credentials = ['Userkey' => $username, 'Password' => $password];
@@ -258,7 +259,7 @@ class AspsmsBusiness
     /**
      * @param array<int, array{PhoneNumber: string, TransactionReferenceNumber: string}> $recipients
      */
-    private static function sendTextSMS($username, $password, $message, $origin, $differe, $date, $recipients)
+    private static function sendTextSMS(#[\SensitiveParameter] $username, #[\SensitiveParameter] $password, $message, $origin, $differe, $date, $recipients)
     {
         try {
             $response = Http::withQueryParameters([

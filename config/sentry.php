@@ -37,6 +37,8 @@ return [
 
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/filtering/
     'before_send' => [\App\Application\Sentry\BeforeSendCallback::class, 'beforeSend'],
+    'before_breadcrumb' => [\App\Application\Sentry\BeforeSendCallback::class, 'beforeBreadcrumb'],
+    'before_send_transaction' => [\App\Application\Sentry\BeforeSendCallback::class, 'beforeSendTransaction'],
 
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#ignore-exceptions
     // 'ignore_exceptions' => [],
