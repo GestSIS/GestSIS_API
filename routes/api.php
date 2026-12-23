@@ -164,7 +164,6 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, JwtTokenVali
 Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, JwtTokenValidatorAdmin::class]], function () {
     Route::get('sis-contacts-tous', [AdminController::class, 'sisContacts']);
     Route::get('sis-localites-tous', [AdminController::class, 'sisLocalites']);
-    Route::get('sis-communes-tous', [AdminController::class, 'sisCommunes']);
     Route::get('sis-params-tous', [AdminController::class, 'sisParams']);
     Route::get('sis-stockage-tous', [AdminController::class, 'sisStockage']);
 });
