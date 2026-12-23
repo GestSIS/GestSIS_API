@@ -123,4 +123,25 @@ class EcritureTest extends TestCase
 
         $this->assertDatabaseMissing('ecritures', ['id' => $ecritureId]);
     }
+
+    /**
+     * Seule une écriture divers peut être saisie à la main
+     */
+    public function testSaisirEcritureAvecModuleNonDiversRefuse()
+    {
+        $ecritureId = $this->insertEcriture(ImputationBusiness::ECRITURE_MODULE_DIVERS);
+        $payload = $this->payloadDivers(['module' => ImputationBusiness::ECRITURE_MODULE_EXERCICE]);
+
+        $this->json('POST', 'api/v2/ecritures', $payload)->assertStatus(422)->assertJsonValidationErrors('module');
+        $this->json('PUT', "api/v2/ecritures/{$ecritureId}", $payload)->assertStatus(422)->assertJsonValidationErrors('module');
+
+        $this->assertDatabaseMissing('ecritures', ['designation' => 'ecriture modifiee']);
+    }
+
+    public function testAjouterEcritureDivers()
+    {
+        $this->json('POST', 'api/v2/ecritures', $this->payloadDivers())
+            ->assertStatus(201)
+            ->assertJsonPath('data.designation', 'ecriture modifiee');
+    }
 }

@@ -26,45 +26,32 @@ class EcritureController extends Controller
 
     private function validateEcriture($request)
     {
-        $data = $request->validate([
-            'module' => 'required|numeric|min:0',
+        return $request->validate([
+            // Seules les écritures du module divers se saisissent à la main
+            'module' => 'required|integer|in:' . ImputationBusiness::ECRITURE_MODULE_DIVERS,
+
+            'designation' => 'string|min:1|required',
+            'complement' => 'string|nullable',
+            'total' => 'numeric|required',
+
+            'solde' => 'numeric',
+            'indemnite' => 'numeric',
+            'frais' => 'numeric',
+
+            'tarif' => 'numeric',
+            'type_unite_id' => 'integer|required',
+            'quantite' => 'numeric|required',
+
+            'date' => 'date|required',
+
+            'sapeur_id' => 'integer|required|exists:sapeurs,id',
+            'exercice_comptable_id' => 'integer|required|exists:exercice_comptables,id',
+
+            'compte_id' => 'integer|required',
+            'ecriture_categorie_id' => 'integer|required',
+
+            'type' => 'integer|min:0|required',
         ]);
-
-        $type = $request->input('module');
-        $data = null;
-
-        switch ($type) {
-            case 0:
-                $data = $request->validate([
-                    'designation' => 'string|min:1|required',
-                    'complement' => 'string|nullable',
-                    'total' => 'numeric|required',
-
-                    'solde' => 'numeric',
-                    'indemnite' => 'numeric',
-                    'frais' => 'numeric',
-
-                    'tarif' => 'numeric',
-                    'type_unite_id' => 'integer|required',
-                    'quantite' => 'numeric|required',
-
-                    'date' => 'date|required',
-
-                    'sapeur_id' => 'integer|required|exists:sapeurs,id',
-                    'exercice_comptable_id' => 'integer|required|exists:exercice_comptables,id',
-
-                    'compte_id' => 'integer|required',
-                    'ecriture_categorie_id' => 'integer|required',
-
-                    'type' => 'integer|min:0|required',
-                    'module' => 'integer|min:0|required',
-                ]);
-                break;
-
-            default:
-                return response()->json(['message' => 'Type d\'écriture non-supporté'], 422);
-        }
-        return $data;
     }
 
     public function destroy($id)
