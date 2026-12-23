@@ -138,6 +138,14 @@ class EcritureTest extends TestCase
         $this->assertDatabaseMissing('ecritures', ['designation' => 'ecriture modifiee']);
     }
 
+    public function testAjouterEcritureSansTarifRefuse()
+    {
+        $payload = $this->payloadDivers();
+        unset($payload['tarif']);
+
+        $this->json('POST', 'api/v2/ecritures', $payload)->assertStatus(422)->assertJsonValidationErrors('tarif');
+    }
+
     public function testAjouterEcritureDivers()
     {
         $this->json('POST', 'api/v2/ecritures', $this->payloadDivers())

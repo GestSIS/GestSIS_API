@@ -55,7 +55,8 @@ class ConvocationsController extends Controller
             'sapeurs.*.excuse_type_id' => 'nullable|integer|exists:excuse_types,id',
         ]);
 
-        $statut = ExerciceBusiness::addSapeurs($exerciceId, $data['sapeurs']);
+        $hasValidationPermission = in_array('exercice.validation', $request->attributes->get('permissions', []));
+        $statut = ExerciceBusiness::addSapeurs($exerciceId, $data['sapeurs'], $hasValidationPermission);
         return response()->json([
             'data' => [
                 "statut" => $statut,
@@ -118,7 +119,8 @@ class ConvocationsController extends Controller
             'sapeurs.*.excuse_type_id' => 'nullable|integer|exists:excuse_types,id',
         ]);
 
-        $statut = ExerciceBusiness::updatePresences($exerciceId, $data['sapeurs']);
+        $hasValidationPermission = in_array('exercice.validation', $request->attributes->get('permissions', []));
+        $statut = ExerciceBusiness::updatePresences($exerciceId, $data['sapeurs'], $hasValidationPermission);
         return response()->json([
             'data' => [
                 'statut' => $statut,
@@ -157,7 +159,8 @@ class ConvocationsController extends Controller
             'sapeurs.*' => 'integer'
         ]);
 
-        $statut = ExerciceBusiness::removeSapeurs($exerciceId, $data['sapeurs']);
+        $hasValidationPermission = in_array('exercice.validation', $request->attributes->get('permissions', []));
+        $statut = ExerciceBusiness::removeSapeurs($exerciceId, $data['sapeurs'], $hasValidationPermission);
         return response()->json(['data' => $statut]);
     }
 

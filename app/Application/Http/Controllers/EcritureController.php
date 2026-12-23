@@ -38,7 +38,7 @@ class EcritureController extends Controller
             'indemnite' => 'numeric',
             'frais' => 'numeric',
 
-            'tarif' => 'numeric',
+            'tarif' => 'numeric|required',
             'type_unite_id' => 'integer|required',
             'quantite' => 'numeric|required',
 

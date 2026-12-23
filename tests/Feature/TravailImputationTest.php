@@ -13,6 +13,7 @@ use App\Models\Exercice;
 use App\Models\ExerciceComptable;
 use App\Models\IndemniteInterventionType;
 use App\Models\Intervention;
+use App\Models\Localite;
 use App\Models\Sapeur;
 use App\Models\Travail;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -56,13 +57,17 @@ class TravailImputationTest extends TestCase
             ],
         ])->id;
 
+        // La localité « - » est omise des désignations : elle a ses propres tests
+        $localiteId = Localite::where('designation', '!=', '-')->value('id');
         $this->exercice = Exercice::factory()->create([
             'statut' => ExerciceBusiness::EXERCICE_STATUT_VALIDE,
             'exercice_comptable_id' => $this->exerciceComptableId,
+            'localite_id' => $localiteId,
         ]);
         $this->intervention = Intervention::factory()->create([
             'statut' => InterventionBusiness::INTERVENTION_STATUT_VALIDE,
             'exercice_comptable_id' => $this->exerciceComptableId,
+            'localite_id' => $localiteId,
         ]);
 
         $this->indemniteInterventionTypeId = IndemniteInterventionType::create([

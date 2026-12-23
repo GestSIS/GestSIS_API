@@ -419,7 +419,7 @@ class ExerciceBusiness
      * @return Collection
      * @throws ArrayException
      */
-    public static function updatePresences($exerciceId, $presences)
+    public static function updatePresences($exerciceId, $presences, bool $hasValidationPermission)
     {
         // Fetch exercice
         $exercice = Exercice::with("sapeurs")->whereId($exerciceId)->first();
@@ -441,11 +441,11 @@ class ExerciceBusiness
         }, $exercice->sapeurs->toArray()));
 
         $sapeursAjoutes = array_filter($presences, fn($e) => !$sapeursIdsActuel->contains($e['sapeur_id']));
-        self::addSapeurs($exerciceId, $sapeursAjoutes);
+        self::addSapeurs($exerciceId, $sapeursAjoutes, $hasValidationPermission);
 
         // Updated sapeurs
         $sapeursModifies = array_filter($presences, fn($e) => $sapeursIdsActuel->contains($e['sapeur_id']));
-        self::updateSapeurs($exerciceId, $sapeursModifies, false);
+        self::updateSapeurs($exerciceId, $sapeursModifies, $hasValidationPermission);
 
         // On ignore les sapeurs déjà saisi mais non présent dans les présences envoyées
 
@@ -550,12 +550,15 @@ class ExerciceBusiness
      * @return Collection
      * @throws ArrayException
      */
-    public static function addSapeurs($exerciceId, $sapeurs)
+    public static function addSapeurs($exerciceId, $sapeurs, bool $hasValidationPermission)
     {
         // Check pas déjà imputé
         $statut = Exercice::findOrFail($exerciceId)->statut;
         if ($statut == self::EXERCICE_STATUT_ANNULE || $statut > self::EXERCICE_STATUT_VALIDE) {
             throw new ArrayException([], 'Impossible de modifier un exercice déjà imputé');
+        }
+        if (!$hasValidationPermission && $statut >= self::EXERCICE_STATUT_VALIDE) {
+            throw new ArrayException([$statut], 'Permissions insuffisantes pour modifier les présences.');
         }
 
         // Check sapeur not duplicated
@@ -713,13 +716,16 @@ class ExerciceBusiness
      *
      * @param $data
      */
-    public static function removeSapeurs($exerciceId, $ids)
+    public static function removeSapeurs($exerciceId, $ids, bool $hasValidationPermission)
     {
         // Check pas déjà imputé
         $exercice = Exercice::findOrFail($exerciceId);
         $statut = $exercice->statut;
         if ($statut == self::EXERCICE_STATUT_ANNULE || $statut > self::EXERCICE_STATUT_VALIDE) {
             throw new ArrayException([], 'Impossible de modifier un exercice déjà imputé');
+        }
+        if (!$hasValidationPermission && $statut >= self::EXERCICE_STATUT_VALIDE) {
+            throw new ArrayException([$statut], 'Permissions insuffisantes pour modifier les présences.');
         }
 
         // FIXME: Supprimer excuse si existante
@@ -759,7 +765,12 @@ class ExerciceBusiness
 
     public static function supprimerConvocations($sapeurId, $exercicesIds)
     {
-        foreach (Exercice::whereIn('id', $exercicesIds)->get() as $exercice) {
+        $exercices = Exercice::whereIn('id', $exercicesIds)->get();
+        if ($exercices->contains('statut', self::EXERCICE_STATUT_IMPUTE)) {
+            throw new ArrayException([], 'Impossible de modifier un exercice déjà imputé');
+        }
+
+        foreach ($exercices as $exercice) {
             self::cancelSmsOfDepartedSapeurs($exercice, [$sapeurId]);
         }
         ExerciceSapeur::where('sapeur_id', $sapeurId)
