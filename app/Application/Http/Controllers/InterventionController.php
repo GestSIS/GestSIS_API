@@ -229,7 +229,8 @@ class InterventionController extends Controller
             'groupes' => $request->input('groupes') == 'true',
             'presences' => $request->input('presences') == 'true',
             'presencesResume' => $request->input('presencesResume') == 'true',
-            'montants' => $request->input('montants') == 'true',
+            'montants' => $request->input('montants') == 'true'
+                && in_array('comptabilite.lecture', $request->attributes->get('permissions', [])),
             'vehicules' => $request->input('vehicules') == 'true',
             'materiel' => $request->input('materiel') == 'true',
             'absents' => $request->input('absents') == 'true',
