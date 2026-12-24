@@ -18,7 +18,6 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Response;
 use Spatie\TemporaryDirectory\TemporaryDirectory;
 use InvalidArgumentException;
-use Z38\SwissPayment\BIC;
 use Z38\SwissPayment\IBAN;
 use Z38\SwissPayment\IID;
 use Z38\SwissPayment\Message\CustomerCreditTransfer;
@@ -316,12 +315,11 @@ class PaiementBusiness
      * 
      * @param int $decompteId id du décompte pour lequelle le fichier doit être créé
      * @param string $nom titulaire du compte débiteur
-     * @param string $bic bic de la banque du compte débiteur
      * @param string $iban iban du compte débiteur
      * 
      * @return string fichier xml répondant à la norme ISO 20022
      */
-    public static function iso20022PourDecompte($decompteId, $nom, $bic, $iban)
+    public static function iso20022PourDecompte($decompteId, $nom, $iban)
     {
         $decompte = Decompte::with('paiements.sapeur.localite')->find($decompteId);
         if ($decompte === null) {
@@ -331,8 +329,9 @@ class PaiementBusiness
         $nomDebiteur = Text::sanitize($nom, 70);
 
         try {
+            $ibanDebiteur = new IBAN($iban);
             // PmtInfId : identifiant du groupe de paiement, unique dans le message (un seul groupe ici)
-            $paiement = new PaymentInformation("paiement-001", $nomDebiteur, new BIC($bic), new IBAN($iban));
+            $paiement = new PaymentInformation("paiement-001", $nomDebiteur, IID::fromIBAN($ibanDebiteur), $ibanDebiteur);
         } catch (Exception $e) {
             throw new InvalidActionException([], 'Veuillez vérifier les informations de paiement de votre SIS');
         }
@@ -646,7 +645,6 @@ class PaiementBusiness
     {
         $params = SisParam::first();
         $nom = $params->nom;
-        $bic = $params->bic;
         $iban = $params->iban;
         
         $decompte = Decompte::find($decompteId);
@@ -654,7 +652,7 @@ class PaiementBusiness
             throw new InvalidActionException([], "Décompte introuvable");
         }
         $nomFichier = preg_replace("([^\w\s\d\-_~,;\[\]\(\).])", "-", $decompte->designation) . ".xml";
-        $content = self::iso20022PourDecompte($decompteId, $nom, $bic, $iban);
+        $content = self::iso20022PourDecompte($decompteId, $nom, $iban);
 
         // TODO: Refactor est-ce que ce code ne devrait pas se trouver du cote du controller ?
         return response()->streamDownload(

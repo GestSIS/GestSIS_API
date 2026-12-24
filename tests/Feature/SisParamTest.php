@@ -24,7 +24,6 @@ class SisParamTest extends TestCase
             'email' => 'info@sis.example',
             'localite_id' => 1,
             'sapeur_id' => 1,
-            'bic' => 'POFICHBEXXX',
             'iban' => $iban,
         ], ['Sis-Key' => 1]);
 

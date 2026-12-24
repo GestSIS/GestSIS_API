@@ -304,6 +304,14 @@ class SapeurBusiness
     }
 
     /**
+     * 1 si le n° AVS est renseigné et valide, 0 s'il est vide ou invalide. Calculé à la lecture, pas enregistré.
+     */
+    public static function avsStatut(?string $noAvs): int
+    {
+        return self::normaliserAvs((string) $noAvs) !== '' && self::estAvsValide($noAvs) ? 1 : 0;
+    }
+
+    /**
      * Format enregistré : « CH93 0076 2011 6238 5295 7 ». Un IBAN invalide est gardé tel quel.
      */
     public static function formatIban(string $iban): string

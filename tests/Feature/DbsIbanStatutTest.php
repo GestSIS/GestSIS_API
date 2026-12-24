@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Domaine\Business\SapeurBusiness;
 use App\Models\Sapeur;
 use App\Support\Sis;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -45,6 +46,27 @@ class DbsIbanStatutTest extends TestCase
         $sapeur->refresh();
         $this->assertSame($expected, $sapeur->iban_statut);
         $this->assertSame('2020-01-01 00:00:00', $sapeur->updated_at->toDateTimeString());
+    }
+
+    #[DataProvider('statuts')]
+    public function testIgnoreLesInactifs(int $statutSapeur, int $statutCivil, int $expected): void
+    {
+        $sapeur = Sapeur::factory()->create(['iban' => '', 'iban_statut' => 1, 'statut_sapeur' => $statutSapeur, 'statut_civil' => $statutCivil]);
+
+        $this->artisan('dbs:iban-statut')->assertSuccessful();
+
+        $this->assertSame($expected, $sapeur->refresh()->iban_statut);
+    }
+
+    public static function statuts(): array
+    {
+        return [
+            'sapeur actif' => [SapeurBusiness::STATUT_ACTIF, SapeurBusiness::STATUT_JAMAIS, 0],
+            'ancien sapeur, civil actif' => [SapeurBusiness::STATUT_INACTIF, SapeurBusiness::STATUT_ACTIF, 0],
+            'recrue' => [SapeurBusiness::STATUT_JAMAIS, SapeurBusiness::STATUT_JAMAIS, 0],
+            'ancien sapeur' => [SapeurBusiness::STATUT_INACTIF, SapeurBusiness::STATUT_JAMAIS, 1],
+            'ancien civil' => [SapeurBusiness::STATUT_JAMAIS, SapeurBusiness::STATUT_INACTIF, 1],
+        ];
     }
 
     public static function ibans(): array

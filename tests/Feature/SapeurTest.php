@@ -76,6 +76,37 @@ class SapeurTest extends TestCase
         $this->assertArrayNotHasKey('iban', $data);
     }
 
+    #[DataProvider('avsStatuts')]
+    public function testIndexExposeLeStatutAvsSansLeNumero(string $noAvs, int $expected): void
+    {
+        $sapeur = Sapeur::factory()->create(['localite_id' => $this->localiteId, 'no_avs' => $noAvs]);
+
+        $response = $this->json('GET', '/api/v2/sapeurs')->assertStatus(200);
+
+        $data = collect($response->json('data'))->firstWhere('id', $sapeur->id);
+        $this->assertSame($expected, $data['avs_statut']);
+        $this->assertArrayNotHasKey('no_avs', $data);
+    }
+
+    public static function avsStatuts(): array
+    {
+        return [
+            'valide' => ['756.1234.5678.97', 1],
+            'clé de contrôle erronée' => ['756.1234.5678.98', 0],
+            'texte quelconque' => ['à demander', 0],
+            'vide' => ['', 0],
+        ];
+    }
+
+    public function testUpdateRenvoieLeStatutAvs(): void
+    {
+        $sapeur = Sapeur::factory()->create(['localite_id' => $this->localiteId, 'no_avs' => '']);
+        $url = '/api/v2/sapeurs/' . $sapeur->id;
+
+        $this->json('PUT', $url, ['no_avs' => '756.1234.5678.97'])->assertStatus(200)->assertJsonPath('data.avs_statut', 1);
+        $this->json('PUT', $url, ['no_avs' => null])->assertStatus(200)->assertJsonPath('data.avs_statut', 0);
+    }
+
     public function testIndexSapeurReturnsListOfSapeurs()
     {
         $sapeur1 = Sapeur::factory()->create([

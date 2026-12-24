@@ -23,8 +23,7 @@ class SisParamTableSeeder extends Seeder
             'no_arrondissement' => '1',
             'telephone' => '021 123 12 12',
             'email' => 'gg@sis-test.ch',
-            'iban' => 'CH56 8080 8012 1231 12',
-            'bic' => 'RAIF22',
+            'iban' => 'CH54 0076 2581 2682 0220 9',
             'localite_id' => 1,
             'sapeur_id' => 1
         ]);

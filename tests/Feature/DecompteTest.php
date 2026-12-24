@@ -715,7 +715,7 @@ class DecompteTest extends TestCase
             'total' => 19.97,
         ]);
 
-        $xml = PaiementBusiness::iso20022PourDecompte($decompteId, 'SIS Test', 'UBSWCHZH80A', 'CH51 0022 5225 9529 1301 C');
+        $xml = PaiementBusiness::iso20022PourDecompte($decompteId, 'SIS Test', 'CH51 0022 5225 9529 1301 C');
 
         $this->assertStringContainsString('19.95', $xml);
         $this->assertStringNotContainsString('19.96', $xml);
@@ -748,10 +748,12 @@ class DecompteTest extends TestCase
             'total' => 20,
         ]);
 
-        $xml = PaiementBusiness::iso20022PourDecompte($decompteId, 'SIS Test', 'UBSWCHZH80A', 'CH51 0022 5225 9529 1301 C');
+        $xml = PaiementBusiness::iso20022PourDecompte($decompteId, 'SIS Test', 'CH51 0022 5225 9529 1301 C');
 
         $this->assertStringContainsString('<ChanlTp>SPSV</ChanlTp><Id>0203</Id>', $xml);
         $this->assertStringNotContainsString('<Id>0200</Id>', $xml);
+        // Banque du SIS déduite de son IBAN
+        $this->assertMatchesRegularExpression('#<DbtrAgt><FinInstnId><ClrSysMmbId>.*<MmbId>225</MmbId></ClrSysMmbId></FinInstnId></DbtrAgt>#', $xml);
     }
 
     /**
@@ -785,7 +787,7 @@ class DecompteTest extends TestCase
         $this->expectException(ArrayException::class);
         $this->expectExceptionMessage('invalides');
 
-        PaiementBusiness::iso20022PourDecompte($decompteId, 'SIS Test', 'UBSWCHZH80A', 'CH51 0022 5225 9529 1301 C');
+        PaiementBusiness::iso20022PourDecompte($decompteId, 'SIS Test', 'CH51 0022 5225 9529 1301 C');
     }
 
     /**
@@ -982,7 +984,6 @@ class DecompteTest extends TestCase
         SisParam::updateOrCreate([], [
             'nom' => "SIS Delémont",
             'iban' => 'CH51 0022 5225 9529 1301 C',
-            'bic' => 'UBSWCHZH80A'
         ]);
 
         $response = $this->json('GET', "api/v2/decomptes/{$decompteId}/iso20022");
@@ -990,5 +991,115 @@ class DecompteTest extends TestCase
         // simplement masqué par la convention "tout en 200" désormais abandonnée).
         $response->assertStatus(422);
         $response->assertJsonStructure(['message']);
+    }
+
+    /**
+     * Cotisations patronales (AF, formation professionnelle, frais d'administration AVS) d'un décompte
+     */
+    public function testDecompteCotisationsPatronales()
+    {
+        $this->parametresCotisationsPatronales();
+        $this->insererIndemnites([1 => 10000, 2 => 1000]);
+
+        $decompte = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test', 2, Carbon::today(), 1);
+
+        $this->assertEquals('311.50', $decompte->fresh()->cotisations_patronales_total);
+        // 9360 + 1000 versés + 1280 cotisations AVS/AC complètes + 311.50 cotisations patronales
+        $this->assertEquals('11951.50', $decompte->fresh()->total);
+        $cotisations = Ecriture::where('decompte_id', $decompte->id)
+            ->whereNull('sapeur_id')
+            ->where('designation', '!=', 'test - Côtisations AVS/AI/APG - AC')
+            ->pluck('total', 'designation');
+        $this->assertEquals([
+            'test - Allocations familiales' => '275.00',
+            'test - Formation professionnelle' => '10.00',
+            "test - Frais d'administration AVS" => '26.50',
+        ], $cotisations->all());
+        // Rien ne change pour les sapeurs
+        $this->assertEquals('640.00', $decompte->paiements()->where('sapeur_id', 1)->value('avs_ac'));
+
+        PaiementBusiness::supprimerDecompte($decompte->id);
+        $this->assertSame(0, Ecriture::whereNull('sapeur_id')->where('designation', 'like', 'test - %')->count());
+    }
+
+    /**
+     * Un deuxième décompte ne compte les cotisations patronales que sur la part nouvellement soumise
+     */
+    public function testDecompteCotisationsPatronalesSurPartNouvellementSoumise()
+    {
+        $this->parametresCotisationsPatronales();
+        // Le sapeur 2 reste sous la franchise AVS dans le premier décompte
+        $this->insererIndemnites([1 => 10000, 2 => 2000]);
+        $decompte1 = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test 1', 2, Carbon::today(), 1);
+
+        $this->insererIndemnites([1 => 2000, 2 => 1000]);
+        $decompte2 = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test 2', 2, Carbon::today(), 1);
+
+        $this->assertEquals('311.50', $decompte1->fresh()->cotisations_patronales_total);
+        // Base : 2000 (sapeur 1) + 3000 (le sapeur 2 franchit la franchise, toute l'année devient soumise)
+        $this->assertEquals('155.75', $decompte2->fresh()->cotisations_patronales_total);
+    }
+
+    /**
+     * Sans taux configurés ou sans déductions, aucune cotisation patronale
+     */
+    public function testDecompteSansCotisationsPatronales()
+    {
+        AvsParam::updateOrCreate([], [
+            'taux_avs' => '0.106',
+            'taux_ac' => '0.022',
+            'franchise_avs' => 2500,
+            'franchise_imposition' => 5400,
+            'franchise_imposition_cantonale' => 8000,
+        ]);
+        $this->insererIndemnites([1 => 10000, 2 => 1000]);
+        $decompte = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test', 2, Carbon::today(), 1);
+
+        $this->assertEquals('0.00', $decompte->fresh()->cotisations_patronales_total);
+        // Seule l'écriture des cotisations AVS/AC complètes
+        $this->assertSame(1, Ecriture::where('decompte_id', $decompte->id)->whereNull('sapeur_id')->count());
+
+        $this->parametresCotisationsPatronales();
+        $this->insererIndemnites([1 => 1000]);
+        $decompteSansDeduction = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test', 2, Carbon::today(), 0);
+
+        $this->assertEquals('0.00', $decompteSansDeduction->fresh()->cotisations_patronales_total);
+        $this->assertSame(0, Ecriture::where('decompte_id', $decompteSansDeduction->id)->whereNull('sapeur_id')->count());
+    }
+
+    private function parametresCotisationsPatronales(): void
+    {
+        AvsParam::updateOrCreate([], [
+            'taux_avs' => '0.106',
+            'taux_ac' => '0.022',
+            'franchise_avs' => 2500,
+            'franchise_imposition' => 5400,
+            'franchise_imposition_cantonale' => 8000,
+            'taux_af' => '0.0275',
+            'taux_formation_professionnelle' => '0.001',
+            'taux_frais_administration' => '0.025',
+        ]);
+    }
+
+    /**
+     * @param array<int, int> $amounts montant de l'indemnité par id de sapeur
+     */
+    private function insererIndemnites(array $amounts): void
+    {
+        foreach ($amounts as $sapeurId => $amount) {
+            Ecriture::insert([
+                "designation" => "test",
+                "total" => $amount,
+                "tarif" => $amount,
+                "type_unite_id" => ImputationBusiness::UNITE_PIECE,
+                "quantite" => 1,
+                "sapeur_id" => $sapeurId,
+                "compte_id" => 1,
+                "type" => ImputationBusiness::ECRITURE_CATEGORIE_IMPOSITION_INDEMNITE,
+                "module" => ImputationBusiness::ECRITURE_MODULE_DIVERS,
+                "exercice_comptable_id" => 2,
+                "ecriture_categorie_id" => 1,
+            ]);
+        }
     }
 }

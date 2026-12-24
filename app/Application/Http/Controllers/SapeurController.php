@@ -9,6 +9,7 @@ use App\Models\Sapeur;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -19,6 +20,7 @@ class SapeurController extends Controller
         $data = $sapeur->toArray();
         $data['fonction_id'] = $data['fonction_id'] ?? 0;
         $data['grade_id'] = $data['grade_id'] ?? 0;
+        $data['avs_statut'] = SapeurBusiness::avsStatut($sapeur->no_avs);
         // FIXME: à supprimer une fois les apps mobiles migrées sur statut_sapeur / statut_civil
         $data['type'] = SapeurBusiness::typePrincipal($sapeur->statut_sapeur, $sapeur->statut_civil);
         // FIXME: à supprimer une fois les apps mobiles migrées sur statut_sapeur / statut_civil
@@ -55,10 +57,11 @@ class SapeurController extends Controller
             $query = $query->where(fn($query) => $estActif($query)->orWhereHas('articles'));
         }
 
-        $columns = ['id', 'nom', 'prenom', 'civilite_id', 'email', 'suffixe', 'statut_sapeur', 'statut_civil', 'date_naissance', 'fonction_id', 'grade_id', 'localite_id', 'annee_incorporation', 'iban_statut'];
+        $columns = ['id', 'nom', 'prenom', 'civilite_id', 'email', 'suffixe', 'statut_sapeur', 'statut_civil', 'date_naissance', 'fonction_id', 'grade_id', 'localite_id', 'annee_incorporation', 'iban_statut', 'no_avs'];
         $sapeurs = $query->get([...$columns, DB::raw("CONCAT(nom, ' ', prenom) AS nom_prenom")])
             ->sortBy('nom_prenom')
-            ->map(fn($sapeur) => $this->serializeSapeur($sapeur))
+            // Le n° AVS ne sert qu'à calculer avs_statut : cette liste est ouverte à de nombreux droits
+            ->map(fn($sapeur) => Arr::except($this->serializeSapeur($sapeur), 'no_avs'))
             ->values();
 
         return response()->json(["data" => $sapeurs]);

@@ -33,7 +33,6 @@ class SisParamController extends Controller
                     $fail("L'IBAN doit être un IBAN suisse valide (pas un QR-IBAN).");
                 }
             }],
-            'bic' => 'required|string',
         ]);
 
         $params = SisParamBusiness::updateParams($data);
