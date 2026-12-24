@@ -69,8 +69,6 @@ class ExerciceController extends Controller
             foreach ($exercice['sapeurs'] as $sapeur) {
                 $exercice['indexedSapeurs'][$sapeur['sapeur_id']] = $sapeur;
                 $exercice['indexedSapeurs'][$sapeur['sapeur_id']]['travaux'] = [];
-                // Compatibilité : l'appli mobile (versions antérieures aux fiches de travail) lit encore `heures`
-                $exercice['indexedSapeurs'][$sapeur['sapeur_id']]['heures'] = [];
             }
             $indexedExercice[$exercice['id']] = $exercice;
         }
@@ -85,7 +83,6 @@ class ExerciceController extends Controller
                     'remplace' => False,
                     'excuse_type_id' => null,
                     'travaux' => [],
-                    'heures' => [],
                 ];
             }
             $indexedExercice[$travail['exercice_id']]['indexedSapeurs'][$travail['sapeur_id']]['travaux'][] = $travail;

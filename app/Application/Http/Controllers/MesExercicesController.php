@@ -34,8 +34,6 @@ class MesExercicesController extends Controller
         foreach ($exercices as $exercice) {
             $dictionary[$exercice['id']] = $exercice;
             $dictionary[$exercice['id']]['travaux'] = [];
-            // Compatibilité : l'appli mobile (versions antérieures aux fiches de travail) lit encore `heures`
-            $dictionary[$exercice['id']]['heures'] = [];
             $dictionary[$exercice['id']]['presence'] = null;
         }
 

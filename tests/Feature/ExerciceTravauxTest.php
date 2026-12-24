@@ -67,7 +67,6 @@ class ExerciceTravauxTest extends TestCase
     {
         $sapeurs = collect($this->json('GET', "/api/v2/exercices/{$this->exercice->id}/sapeurs")->json('data'))->keyBy('sapeur_id');
 
-        $this->assertSame([], $sapeurs[$this->convoqueId]['heures']);
         $this->assertCount(1, $sapeurs[$this->convoqueId]['travaux']);
         // Sapeur avec une fiche sans être convoqué : présent dans la liste, non convoqué
         $this->assertFalse($sapeurs[$this->nonConvoqueId]['convoque']);
@@ -79,7 +78,6 @@ class ExerciceTravauxTest extends TestCase
         $exercice = collect($this->json('GET', '/api/v2/exercices-derniers')->json('data'))->firstWhere('id', $this->exercice->id);
         $sapeurs = collect($exercice['sapeurs'])->keyBy('sapeur_id');
 
-        $this->assertSame([], $sapeurs[$this->convoqueId]['heures']);
         $this->assertCount(1, $sapeurs[$this->convoqueId]['travaux']);
         $this->assertCount(1, $sapeurs[$this->nonConvoqueId]['travaux']);
     }
@@ -93,26 +91,6 @@ class ExerciceTravauxTest extends TestCase
         $exercice = collect($data)->firstWhere('id', $this->exercice->id);
 
         $this->assertNull($exercice['presence']);
-        $this->assertSame([], $exercice['heures']);
         $this->assertCount(1, $exercice['travaux']);
-    }
-
-    public function testPresencesDeLAncienneAppliAvecHeuresAcceptees()
-    {
-        $response = $this->json('POST', "/api/v2/exercices/{$this->exercice->id}/presences", [
-            'sapeurs' => [[
-                'id' => ExerciceSapeur::where('exercice_id', $this->exercice->id)->where('sapeur_id', $this->convoqueId)->value('id'),
-                'sapeur_id' => $this->convoqueId,
-                'convoque' => true,
-                'present' => true,
-                'absent' => false,
-                'remplace' => false,
-                'excuse_type_id' => null,
-                'heures' => [['id' => null, 'quantite' => 2, 'heure_exercice_type_id' => 1]],
-            ]],
-        ]);
-
-        $response->assertStatus(200);
-        $this->assertSame(1, Travail::where('exercice_id', $this->exercice->id)->where('sapeur_id', $this->convoqueId)->count());
     }
 }

@@ -806,8 +806,6 @@ class ExerciceBusiness
         foreach ($sapeurs as $sapeur) {
             $dictionary[$sapeur['sapeur_id']] = $sapeur;
             $dictionary[$sapeur['sapeur_id']]['travaux'] = [];
-            // Compatibilité : l'appli mobile (versions antérieures aux fiches de travail) lit encore `heures`
-            $dictionary[$sapeur['sapeur_id']]['heures'] = [];
         }
         foreach ($travaux as $travail) {
             if (!array_key_exists($travail['sapeur_id'], $dictionary)) {
@@ -819,7 +817,6 @@ class ExerciceBusiness
                     'remplace' => False,
                     'excuse_type_id' => null,
                     'travaux' => [],
-                    'heures' => [],
                 ];
             }
             $dictionary[$travail['sapeur_id']]['travaux'][] = $travail;
@@ -848,8 +845,6 @@ class ExerciceBusiness
             $sapeur = $sapeur->toArray();
         }
         $sapeur['travaux'] = $travaux;
-        // Compatibilité : l'appli mobile (versions antérieures aux fiches de travail) lit encore `heures`
-        $sapeur['heures'] = [];
 
         return $sapeur;
     }
