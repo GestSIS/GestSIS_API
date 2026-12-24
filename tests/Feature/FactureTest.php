@@ -404,6 +404,20 @@ class FactureTest extends TestCase
         }
     }
 
+    public function testPrintReplacesSlashesOfNumeroInFileName(): void
+    {
+        $this->sisParam('CH93 0076 2011 6238 5295 7');
+        $facture = Facture::factory()->create(['numero' => '2090/00\\42']);
+        $rappel = FactureRappel::factory()->create(['facture_id' => $facture->id]);
+
+        $this->appel('GET', "factures/$facture->id/print")
+            ->assertStatus(200)
+            ->assertDownload('facture-2090-00-42.pdf');
+        $this->appel('GET', "factures/$facture->id/rappels/$rappel->id/print")
+            ->assertStatus(200)
+            ->assertDownload('facture-2090-00-42-rappel-1.pdf');
+    }
+
     public function testPrintWithInvalidIbanIsRefusedOnlyWithBulletin(): void
     {
         $this->sisParam('CH56 8080 8012 1231 12');

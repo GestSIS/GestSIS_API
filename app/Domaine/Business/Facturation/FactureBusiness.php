@@ -183,7 +183,7 @@ class FactureBusiness
             function () use ($content): void {
                 echo $content;
             },
-            $fileName,
+            str_replace(['/', '\\'], '-', $fileName),
             ['Content-Type' => 'application/pdf']
         );
     }
