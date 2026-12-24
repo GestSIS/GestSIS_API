@@ -73,7 +73,7 @@ class SapeurTelephoneTest extends TestCase
             ]);
 
         $telephone = $response->getData()->data;
-        $this->assertEquals($data['numero'], $telephone->numero);
+        $this->assertEquals('+41 32 546 54 12', $telephone->numero);
         $this->assertEquals($data['telephone_type_id'], $telephone->telephone_type_id);
         $this->assertEquals($sapeur->id, $telephone->sapeur_id);
     }
@@ -165,7 +165,7 @@ class SapeurTelephoneTest extends TestCase
             ]);
 
         $updatedTelephone = $response->getData()->data;
-        $this->assertEquals($newData['numero'], $updatedTelephone->numero);
+        $this->assertEquals('+41 32 546 12 18', $updatedTelephone->numero);
         $this->assertEquals($newData['telephone_type_id'], $updatedTelephone->telephone_type_id);
         $this->assertEquals($newData['rta'], $updatedTelephone->rta);
         $this->assertEquals($newData['priorite'], $updatedTelephone->priorite);

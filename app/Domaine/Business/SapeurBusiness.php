@@ -57,13 +57,22 @@ class SapeurBusiness
 
     private const ALLOWED_PHOTO_EXTENSIONS = ['jpg', 'jpeg', 'png'];
 
-    private static function normalizeNullableFields($data): array
+    /**
+     * Champs facultatifs vides enregistrés en chaîne vide, IBAN et n° AVS mis en forme
+     */
+    private static function normalizeFields($data): array
     {
         $nullableFields = ['suffixe', 'remarque', 'profession', 'employeur', 'lieu_de_travail', 'iban', 'email', 'no_avs'];
         foreach ($nullableFields as $field) {
             if (array_key_exists($field, $data)) {
                 $data[$field] ??= '';
             }
+        }
+        if (array_key_exists('iban', $data)) {
+            $data['iban'] = self::formatIban($data['iban']);
+        }
+        if (array_key_exists('no_avs', $data)) {
+            $data['no_avs'] = self::formatAvs($data['no_avs']);
         }
         return $data;
     }
@@ -227,7 +236,7 @@ class SapeurBusiness
         if (!self::estAvsValide($data['no_avs'] ?? null)) {
             throw new NotReportableException(['no_avs' => 'Numéro AVS invalide.']);
         }
-        $data = self::normalizeNullableFields($data);
+        $data = self::normalizeFields($data);
         $data['iban_statut'] = self::ibanStatut($data['iban'] ?? null);
         $data['porteur'] = false;
         // Statuts et année d'incorporation découlent de la mutation ajoutée ensuite
@@ -247,7 +256,7 @@ class SapeurBusiness
         if (!self::estAvsValide($data['no_avs'] ?? null)) {
             throw new NotReportableException(['no_avs' => 'Numéro AVS invalide.']);
         }
-        $data = self::normalizeNullableFields($data);
+        $data = self::normalizeFields($data);
         $data['iban_statut'] = self::ibanStatut($data['iban'] ?? null);
         $data['porteur'] = false;
         $data['date_naissance'] = Carbon::yesterday();
@@ -292,6 +301,29 @@ class SapeurBusiness
     public static function ibanStatut(?string $iban): int
     {
         return trim((string) $iban) !== '' && self::estIbanValide($iban) ? 1 : 0;
+    }
+
+    /**
+     * Format enregistré : « CH93 0076 2011 6238 5295 7 ». Un IBAN invalide est gardé tel quel.
+     */
+    public static function formatIban(string $iban): string
+    {
+        $compact = preg_replace('/[\s.-]/u', '', $iban);
+
+        return self::ibanStatut($compact) === 1 ? (new IBAN($compact))->format() : trim($iban);
+    }
+
+    /**
+     * Format enregistré : « 756.1234.5678.97 ». Un numéro invalide ou accompagné de texte est gardé tel quel.
+     */
+    public static function formatAvs(string $noAvs): string
+    {
+        $compact = preg_replace('/[\s.-]/u', '', $noAvs);
+        if (!preg_match('/^(\d{3})(\d{4})(\d{4})(\d{2})$/', (string) $compact, $parts) || !self::estAvsValide($compact)) {
+            return trim($noAvs);
+        }
+
+        return "{$parts[1]}.{$parts[2]}.{$parts[3]}.{$parts[4]}";
     }
 
     /**
@@ -342,6 +374,7 @@ class SapeurBusiness
     {
         // N° AVS et IBAN sont facultatifs dans le formulaire public : absents, ils sont enregistrés vides.
         $data += ['no_avs' => null, 'iban' => null];
+        $data = self::normalizeFields($data);
 
         if (!self::estAvsValide($data['no_avs'])) {
             throw new NotReportableException(['no_avs' => 'Numéro AVS invalide.']);
@@ -368,8 +401,7 @@ class SapeurBusiness
             $numeros[] = $numero;
         }
 
-        $data = self::normalizeNullableFields($data);
-        $data['iban_statut'] = self::ibanStatut($data['iban'] ?? null);
+        $data['iban_statut'] = self::ibanStatut($data['iban']);
         $data['porteur'] = false;
 
         $telephones = $data['telephones'] ?? [];
@@ -413,6 +445,7 @@ class SapeurBusiness
 
     public static function updateSapeurById(int $sapeurId, $data)
     {
+        $data = self::normalizeFields($data);
         if (array_key_exists('no_avs', $data) && !self::estAvsValide($data['no_avs'])) {
             throw new NotReportableException(['no_avs' => 'Numéro AVS invalide.']);
         }
@@ -421,7 +454,6 @@ class SapeurBusiness
             throw new NotReportableException(['iban' => 'IBAN invalide.'], 'IBAN invalide.');
         }
 
-        $data = self::normalizeNullableFields($data);
         if (array_key_exists('iban', $data)) {
             $data['iban_statut'] = self::ibanStatut($data['iban']);
         }
@@ -846,6 +878,7 @@ class SapeurBusiness
         }
 
         $data['sapeur_id'] = $sapeurId;
+        $data['numero'] = Telephone::format($data['numero']);
         return SapeurTelephone::create($data);
     }
 
@@ -859,6 +892,7 @@ class SapeurBusiness
             throw new ArrayException(['numéro' => 'Numéro à double'], 'Numéro déjà existant');
         }
 
+        $data['numero'] = Telephone::format($data['numero']);
         $telephone = SapeurTelephone::where('sapeur_id', $sapeurId)->findOrFail($data['id']);
         $telephone->update($data);
         return $telephone;

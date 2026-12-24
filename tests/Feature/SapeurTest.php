@@ -352,6 +352,25 @@ class SapeurTest extends TestCase
         ];
     }
 
+    public function testCreationEtModificationMettentEnFormeIbanEtAvs(): void
+    {
+        $response = $this->json('POST', '/api/v2/sapeurs', [
+            ...Sapeur::factory()->make(['localite_id' => $this->localiteId, 'iban' => 'ch9300762011623852957', 'no_avs' => '7561234567897'])->toArray(),
+            'incorporation' => '2024-03-01',
+            'nature' => SapeurBusiness::NATURE_SAPEUR,
+        ])->assertStatus(201);
+        $sapeur = Sapeur::find($response->json('data.id'));
+        $this->assertSame('CH93 0076 2011 6238 5295 7', $sapeur->iban);
+        $this->assertSame('756.1234.5678.97', $sapeur->no_avs);
+
+        // Espaces insécables d'un IBAN copié depuis un PDF
+        $this->json('PUT', '/api/v2/sapeurs/' . $sapeur->id, ['iban' => "CH93\u{a0}0076\u{a0}2011\u{a0}6238\u{a0}5295\u{a0}7", 'no_avs' => '756 1234 5678 97'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.iban', 'CH93 0076 2011 6238 5295 7')
+            ->assertJsonPath('data.iban_statut', 1)
+            ->assertJsonPath('data.no_avs', '756.1234.5678.97');
+    }
+
     public function testUpdateMetAJourLeStatutIban(): void
     {
         $sapeur = Sapeur::factory()->create(['localite_id' => $this->localiteId, 'iban' => '', 'iban_statut' => 0]);

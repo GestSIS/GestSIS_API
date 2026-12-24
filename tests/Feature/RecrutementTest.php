@@ -347,6 +347,7 @@ class RecrutementTest extends TestCase
         $recrue = Sapeur::where('email', $this->formulaireRecrue()['email'])->firstOrFail();
         $this->assertSame('', $recrue->no_avs);
         $this->assertSame('', $recrue->iban);
+        $this->assertSame(0, $recrue->iban_statut);
     }
 
     public function testStorePublicAccepteAvsEtIbanAbsents()
@@ -357,6 +358,7 @@ class RecrutementTest extends TestCase
         unset($formulaire['no_avs'], $formulaire['iban']);
 
         $this->json('POST', "/api/v2/recrutement/test/{$tokenEnClair}", $formulaire)->assertStatus(201);
+        $this->assertSame(0, Sapeur::where('email', $formulaire['email'])->firstOrFail()->iban_statut);
     }
 
     public function testStorePublicAccepteDeuxRecruesSansAvs()

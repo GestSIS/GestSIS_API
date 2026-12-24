@@ -34,4 +34,24 @@ final class Telephone
 
         return $normalise;
     }
+
+    /**
+     * Format enregistré : « +41 79 123 45 67 » pour un numéro suisse, compact (+33612345678) pour un
+     * numéro étranger, comme formatPhoneNumber côté APP. Une valeur qui n'est pas clairement un seul
+     * numéro complet (texte, numéro court, deux numéros) est gardée telle quelle.
+     */
+    public static function format(string $numero): string
+    {
+        $saisie = trim($numero);
+        if (!preg_match('~^[\d\s+()./-]+$~u', $saisie)) {
+            return $saisie;
+        }
+
+        $normalise = self::normaliser($saisie);
+        if (preg_match('/^\+41(\d{2})(\d{3})(\d{2})(\d{2})$/', $normalise, $parts)) {
+            return "+41 {$parts[1]} {$parts[2]} {$parts[3]} {$parts[4]}";
+        }
+
+        return preg_match('/^\+(?!41)\d{9,15}$/', $normalise) ? $normalise : $saisie;
+    }
 }
