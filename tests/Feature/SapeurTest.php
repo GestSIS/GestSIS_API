@@ -65,6 +65,17 @@ class SapeurTest extends TestCase
         $this->assertSame(SapeurBusiness::TYPE_CIVIL, $data['type']);
     }
 
+    public function testIndexExposeLeStatutIbanSansLIban(): void
+    {
+        $sapeur = Sapeur::factory()->create(['localite_id' => $this->localiteId, 'iban_statut' => 0]);
+
+        $response = $this->json('GET', '/api/v2/sapeurs')->assertStatus(200);
+
+        $data = collect($response->json('data'))->firstWhere('id', $sapeur->id);
+        $this->assertSame(0, $data['iban_statut']);
+        $this->assertArrayNotHasKey('iban', $data);
+    }
+
     public function testIndexSapeurReturnsListOfSapeurs()
     {
         $sapeur1 = Sapeur::factory()->create([

@@ -55,7 +55,7 @@ class SapeurController extends Controller
             $query = $query->where(fn($query) => $estActif($query)->orWhereHas('articles'));
         }
 
-        $columns = ['id', 'nom', 'prenom', 'civilite_id', 'email', 'suffixe', 'statut_sapeur', 'statut_civil', 'date_naissance', 'fonction_id', 'grade_id', 'localite_id', 'annee_incorporation'];
+        $columns = ['id', 'nom', 'prenom', 'civilite_id', 'email', 'suffixe', 'statut_sapeur', 'statut_civil', 'date_naissance', 'fonction_id', 'grade_id', 'localite_id', 'annee_incorporation', 'iban_statut'];
         $sapeurs = $query->get([...$columns, DB::raw("CONCAT(nom, ' ', prenom) AS nom_prenom")])
             ->sortBy('nom_prenom')
             ->map(fn($sapeur) => $this->serializeSapeur($sapeur))
