@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
  *
  * - `articles.statut` est remplacé par `supprime_le` (+ auteur et remarque) ;
  *   pour un véhicule, il devient `disponible_intervention`.
- * - `articles.attribution` / `retour` sont repris dans `article_attributions`.
+ * - `articles.attribution` / `retour` sont remplacés par `article_attributions`.
  * - `materiel_types.statut` et `couleurs.statut` permettent de désactiver un
  *   type ou une couleur qui n'est plus utilisé.
  *
@@ -19,12 +19,6 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
-    /**
-     * Valeur de MaterielTypeBusiness::TYPE_VEHICULE au moment de la migration,
-     * figée ici pour que la migration ne dépende pas du code applicatif.
-     */
-    private const TYPE_VEHICULE = 3;
-
     public function up(): void
     {
         Schema::table('articles', function (Blueprint $table) {
@@ -54,37 +48,6 @@ return new class extends Migration
         Schema::table('couleurs', function (Blueprint $table) {
             $table->boolean('statut')->default(true);
         });
-
-        // Articles inactifs (hors véhicules) : supprimés à la date de la migration.
-        DB::statement(
-            'UPDATE articles a JOIN materiel_types t ON t.id = a.materiel_type_id
-             SET a.supprime_le = CURDATE()
-             WHERE a.statut = 0 AND t.type <> ?',
-            [self::TYPE_VEHICULE]
-        );
-
-        // Véhicules inactifs : restent au stock, mais ne sont plus disponibles en intervention.
-        DB::statement(
-            'UPDATE articles a JOIN materiel_types t ON t.id = a.materiel_type_id
-             SET a.disponible_intervention = 0
-             WHERE a.statut = 0 AND t.type = ?',
-            [self::TYPE_VEHICULE]
-        );
-
-        // Attributions en cours : une attribution par article attribué, sans auteur.
-        // Elle reste ouverte, sauf pour un article supprimé ci-dessus : elle est alors
-        // close à sa date de suppression (jamais avant son début).
-        DB::statement(
-            'INSERT INTO article_attributions (article_id, sapeur_id, debut, fin, created_at, updated_at)
-             SELECT id, sapeur_id, COALESCE(attribution, CURDATE()),
-                    IF(supprime_le IS NULL, NULL, GREATEST(COALESCE(attribution, CURDATE()), supprime_le)),
-                    NOW(), NOW()
-             FROM articles
-             WHERE sapeur_id IS NOT NULL'
-        );
-
-        // Un article supprimé n'a plus de détenteur.
-        DB::statement('UPDATE articles SET sapeur_id = NULL WHERE supprime_le IS NOT NULL AND sapeur_id IS NOT NULL');
 
         Schema::table('articles', function (Blueprint $table) {
             $table->dropColumn(['statut', 'attribution', 'retour']);

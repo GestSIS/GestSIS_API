@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -78,9 +77,6 @@ return new class extends Migration
             $table->smallInteger('statut_facturation')->default(0)->after('statut')
                 ->comment('0 = à décider, 1 = à facturer, 2 = ne pas facturer, 3 = facturée');
         });
-
-        // Les interventions antérieures au module ne sont pas à décider une par une
-        DB::table('interventions')->update(['statut_facturation' => 2]);
 
         Schema::table('intervention_vehicule', function (Blueprint $table) {
             $table->foreignId('tarif_id')->nullable()->comment('Null = non facturé')->constrained('tarifs');

@@ -15,10 +15,6 @@ return new class extends Migration
         Schema::table('materiel_types', function (Blueprint $table) {
             $table->boolean('a_batterie')->default(false);
         });
-
-        DB::table('materiel_types')
-            ->where('type', 2)
-            ->update(['a_batterie' => true, 'type' => 0]);
     }
 
     /**

@@ -1,7 +1,5 @@
 <?php
 
-use App\Models\Sms;
-use App\Models\SmsNumero;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -29,13 +27,6 @@ return new class extends Migration {
             $table->unsignedBigInteger('sms_id');
             $table->foreign('sms_id')->references('id')->on('sms');
         });
-
-        // Migrate date
-        $sms = Sms::all();
-        foreach ($sms as $smsEntry) {
-            $nums = explode(";", $smsEntry->numeros);
-            SmsNumero::insert(array_map(fn($num) => (['sms_id' => $smsEntry->id, 'sapeur_id' => null, 'numero' => $num]), $nums));
-        }
 
         Schema::table('sms', function (Blueprint $table) {
             $table->dropColumn('numeros');

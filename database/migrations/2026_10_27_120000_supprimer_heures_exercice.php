@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -11,20 +10,12 @@ use Illuminate\Support\Facades\Schema;
  * disponible dans l'historique au commit « Ajoute la commande de conversion des heures
  * supplémentaires en fiches de travail »).
  *
- * La migration refuse de supprimer les tables tant qu'elles contiennent des lignes :
- * la commande supprime les lignes qu'elle convertit.
  * Le down() recrée la structure vide : les données converties ne reviennent pas.
  */
 return new class extends Migration
 {
     public function up(): void
     {
-        foreach (['heure_exercices', 'heure_exercice_types'] as $table) {
-            if (Schema::hasTable($table) && DB::table($table)->exists()) {
-                throw new RuntimeException("Heures supplémentaires non converties ({$table}) : convertissez-les d'abord avec la commande dbs:migrer-heures-exercice (version antérieure de l'API)");
-            }
-        }
-
         Schema::dropIfExists('heure_exercices');
         Schema::dropIfExists('heure_exercice_types');
     }

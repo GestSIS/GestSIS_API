@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\IndemniteExerciceFonction;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -24,7 +23,6 @@ return new class extends Migration {
             $table->dropColumn('compte_id');
         });
 
-        IndemniteExerciceFonction::truncate();
         Schema::table('indemnite_exercice_fonctions', function (Blueprint $table) {
             $table->renameColumn('solde', 'tarif');
             $table->dropColumn('indemnite');

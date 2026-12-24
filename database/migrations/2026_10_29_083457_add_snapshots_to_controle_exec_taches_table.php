@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -25,12 +24,6 @@ return new class extends Migration
             $table->enum('type_snapshot', ['BOOLEAN', 'NUMERIC'])->nullable()->after('nom_snapshot')->comment('Copie du type de la tâche au moment de l\'exécution');
             $table->string('unit_snapshot')->nullable()->after('type_snapshot')->comment('Copie de l\'unité de la tâche (NUMERIC) au moment de l\'exécution');
         });
-
-        DB::statement(
-            'UPDATE controle_exec_taches cet
-             JOIN controle_taches ct ON ct.id = cet.tache_id
-             SET cet.nom_snapshot = ct.nom, cet.type_snapshot = ct.type, cet.unit_snapshot = ct.unit'
-        );
 
         Schema::table('controle_exec_taches', function (Blueprint $table) {
             $table->string('nom_snapshot')->nullable(false)->change();
