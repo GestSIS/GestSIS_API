@@ -122,8 +122,9 @@ Define domain constants in Business classes:
 
 ```php
 class SapeurBusiness {
-    const TYPE_SAPEUR = 0;
-    const TYPE_CIVIL = 1;
+    public const STATUT_JAMAIS = 0;
+    public const STATUT_ACTIF = 1;
+    public const STATUT_INACTIF = 2;
 }
 ```
 

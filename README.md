@@ -49,7 +49,7 @@ Point d'entrée HTTP, gère les aspects techniques de l'application :
 - **Mail** : Templates d'emails
 - **Typst** : Génération de documents PDF
 
-**Exemple** : `SapeurController::show($sapeurId)` → `SapeurBusiness::show($sapeurId)`
+**Exemple** : `SapeurController::update($request, $id)` → `SapeurBusiness::updateSapeurById($id, $data)`
 
 #### 2. Couche Business (`app/Domaine/Business/`)
 
@@ -64,11 +64,12 @@ Logique métier et règles de gestion :
 **Exemple** :
 ```php
 class SapeurBusiness {
-    const TYPE_SAPEUR = 0;
-    const TYPE_CIVIL = 1;
-    
-    public function isActif(Sapeur $sapeur): bool {
-        // Logique métier pour déterminer si un sapeur est actif
+    public const STATUT_JAMAIS = 0;
+    public const STATUT_ACTIF = 1;
+    public const STATUT_INACTIF = 2;
+
+    public static function majStatuts(Sapeur $sapeur, $mutations): void {
+        // Recalcule statut_sapeur et statut_civil depuis les mutations
     }
 }
 ```
@@ -98,18 +99,15 @@ Responsabilités :
 **Exemple** :
 ```php
 class SapeurController extends Controller {
-    public function __construct(
-        private SapeurBusiness $sapeurBusiness
-    ) {}
-    
-    public function index() {
-        $sapeurs = $this->sapeurBusiness->listActifs();
-        return response()->json($sapeurs);
+    public function update(Request $request, int $id) {
+        $data = $request->validate(['nom' => 'string|min:2']);
+        $sapeur = SapeurBusiness::updateSapeurById($id, $data);
+        return response()->json(['data' => $sapeur]);
     }
-    
-    public function store(Request $request) {
-        $sapeur = $this->sapeurBusiness->create($request->validated());
-        return response()->json($sapeur, 201);
+
+    public function destroy(int $id) {
+        SapeurBusiness::deleteSapeurById($id);
+        return response()->json(null, 204);
     }
 }
 ```
@@ -125,25 +123,14 @@ Responsabilités :
 **Exemple** :
 ```php
 class SapeurBusiness {
-    const TYPE_SAPEUR = 0;
-    const TYPE_CIVIL = 1;
-    
-    public function listActifs() {
-        return Sapeur::where('statut', 'actif')
-            ->with(['grade', 'fonction'])
-            ->get();
+    public static function updateSapeurById(int $sapeurId, $data) {
+        // Règles métier, puis enregistrement avec Eloquent
     }
-    
-    public function create(array $data): Sapeur {
-        DB::transaction(function() use ($data) {
-            $sapeur = Sapeur::create($data);
-            // Autres opérations métier...
-            return $sapeur;
+
+    public static function deleteSapeurById(int $sapeurId) {
+        DB::transaction(function () use ($sapeurId) {
+            // Suppression du sapeur et des données liées
         });
-    }
-    
-    public function isActif(Sapeur $sapeur): bool {
-        // Logique métier pour déterminer si un sapeur est actif
     }
 }
 ```
@@ -485,10 +472,9 @@ $pdfPath = $generator->generateDocument(
 Définir dans les classes Business :
 ```php
 class SapeurBusiness {
-    const TYPE_SAPEUR = 0;
-    const TYPE_CIVIL = 1;
-    const STATUT_ACTIF = 'actif';
-    const STATUT_INACTIF = 'inactif';
+    public const STATUT_JAMAIS = 0;
+    public const STATUT_ACTIF = 1;
+    public const STATUT_INACTIF = 2;
 }
 ```
 
