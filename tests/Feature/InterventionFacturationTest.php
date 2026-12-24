@@ -380,6 +380,39 @@ class InterventionFacturationTest extends TestCase
         ]);
     }
 
+    public function testTotalOfEachLigneIsRoundedTo5Centimes(): void
+    {
+        $sapeur = Sapeur::factory()->create();
+        $this->presence($sapeur, '2026-01-01 10:00', '2026-01-01 10:20');
+        $this->facturation->update([
+            'tarif_personnel_id' => $this->tarif(TarifBusiness::SECTION_PERSONNEL, [ImputationBusiness::UNITE_HEURE => 72])->id,
+            'facturation_personnel' => self::FACTURE,
+        ]);
+        $this->vehicule([
+            'tarif_id' => $this->tarif(TarifBusiness::SECTION_VEHICULE, [ImputationBusiness::UNITE_KM => 2.61])->id,
+            'km' => 3,
+            'facturation_km' => self::FACTURE,
+        ]);
+        $this->materiel([
+            'tarif_id' => $this->tarif(TarifBusiness::SECTION_MATERIEL, [ImputationBusiness::UNITE_PIECE => 1.03])->id,
+            'quantite' => 1,
+            'facturation_quantite' => self::FACTURE,
+        ]);
+        $this->travail(['facturation' => self::FACTURE, 'quantite' => 1, 'tarif_id' => $this->tarif(TarifBusiness::SECTION_TRAVAIL, [ImputationBusiness::UNITE_HEURE => 45.56])->id]);
+        $effectif = $this->travail(['facturation' => self::FACTURE, 'quantite' => 1]);
+        $this->ecriture(['total' => 20.04, 'travail_id' => $effectif->id]);
+        $rabais = ['designation' => 'Rabais', 'information' => false, 'quantite' => 1, 'type_unite_id' => ImputationBusiness::UNITE_PIECE, 'prix' => -10.04];
+        $this->appel('POST', 'facturation-positions', ['positions' => [$rabais]])->assertStatus(201);
+
+        $totaux = fn (): array => array_column($this->appel('GET', 'facturation/lignes')->assertStatus(200)->json('data'), 'total');
+        $this->assertSame(['23.75', '7.85', '1.05', '45.55', '20.05', '-10.05'], $totaux());
+
+        // Personnel au coût effectif
+        $this->ecriture(['total' => 100.02]);
+        $this->facturation->update(['tarif_personnel_id' => null]);
+        $this->assertSame('100.00', $totaux()[0]);
+    }
+
     public function testPositionsGiveLignes(): void
     {
         $rabais = ['designation' => 'Rabais', 'information' => false, 'quantite' => 1, 'type_unite_id' => ImputationBusiness::UNITE_PIECE, 'prix' => -50];

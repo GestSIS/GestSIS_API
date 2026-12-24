@@ -389,7 +389,7 @@ class InterventionFacturationBusiness
             return [new FactureLigne([
                 'section' => TarifBusiness::SECTION_PERSONNEL,
                 'designation' => $designation,
-                'total' => Ecriture::where('intervention_id', $facturation->intervention_id)->whereNull('travail_id')->sum('total'),
+                'total' => ImputationBusiness::arrondi_5_centimes(Ecriture::where('intervention_id', $facturation->intervention_id)->whereNull('travail_id')->sum('total')),
                 'facturation' => $facturation->facturation_personnel,
             ])];
         }
@@ -408,7 +408,7 @@ class InterventionFacturationBusiness
                 'quantite' => $heures,
                 'type_unite_id' => $composante->type_unite_id,
                 'prix' => $composante->prix,
-                'total' => round($heures * $composante->prix, 2),
+                'total' => ImputationBusiness::arrondi_5_centimes($heures * $composante->prix),
                 'facturation' => $facturation->facturation_personnel,
             ]);
         }
@@ -449,7 +449,7 @@ class InterventionFacturationBusiness
                     'quantite' => $quantite,
                     'type_unite_id' => $composante->type_unite_id,
                     'prix' => $composante->prix,
-                    'total' => round($quantite * $composante->prix, 2),
+                    'total' => ImputationBusiness::arrondi_5_centimes($quantite * $composante->prix),
                     'facturation' => $facturation,
                 ]);
             }
@@ -490,7 +490,7 @@ class InterventionFacturationBusiness
                     'quantite' => $quantite,
                     'type_unite_id' => $composante->type_unite_id,
                     'prix' => $composante->prix,
-                    'total' => round($quantite * $composante->prix, 2),
+                    'total' => ImputationBusiness::arrondi_5_centimes($quantite * $composante->prix),
                     'facturation' => $facturation,
                 ]);
             }
@@ -525,7 +525,7 @@ class InterventionFacturationBusiness
                     'designation' => $travail->travailType->designation,
                     'quantite' => $travail->quantite,
                     'type_unite_id' => $travail->travailType->type_unite_id,
-                    'total' => $travail->ecritures_sum_total ?? 0,
+                    'total' => ImputationBusiness::arrondi_5_centimes($travail->ecritures_sum_total ?? 0),
                     'facturation' => $travail->facturation,
                 ]);
                 continue;
@@ -541,7 +541,7 @@ class InterventionFacturationBusiness
                 'quantite' => $quantite,
                 'type_unite_id' => $composante->type_unite_id,
                 'prix' => $composante->prix,
-                'total' => round($quantite * $composante->prix, 2),
+                'total' => ImputationBusiness::arrondi_5_centimes($quantite * $composante->prix),
                 'facturation' => $travail->facturation,
             ]);
         }
@@ -566,7 +566,7 @@ class InterventionFacturationBusiness
                 'quantite' => $position->quantite,
                 'type_unite_id' => $position->type_unite_id,
                 'prix' => $position->prix,
-                'total' => $position->information ? 0 : round($position->quantite * $position->prix, 2),
+                'total' => $position->information ? 0 : ImputationBusiness::arrondi_5_centimes($position->quantite * $position->prix),
                 'facturation' => $position->information ? null : self::FACTURATION_FACTURE,
             ]);
         }
