@@ -620,7 +620,7 @@ class ExerciceBusiness
      */
     public static function updateSapeurs($exerciceId, $sapeurs, $hasValidationPermission)
     {
-        // FIXME:update sapeurs d'un exercice
+        // FIXME: update sapeurs d'un exercice
         // Check pas déjà imputé
         $statut = Exercice::findOrFail($exerciceId)->statut;
 

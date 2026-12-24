@@ -362,7 +362,7 @@ php artisan dbs:sapeurs-actif-status
 # Mise en forme de l'IBAN, du n° AVS et des téléphones des sapeurs
 php artisan dbs:formater-sapeurs
 
-# Vérification de l'IBAN des sapeurs (iban_statut : 1 valide, 0 invalide ou vide)
+# Vérification de l'IBAN des actifs et des recrues (iban_statut : 1 valide, 0 invalide ou vide)
 php artisan dbs:iban-statut
 ```
 

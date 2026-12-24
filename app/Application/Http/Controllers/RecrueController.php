@@ -28,9 +28,6 @@ class RecrueController extends Controller
         }
 
         $sapeur = SapeurBusiness::validateRecrue($id, $data['incorporation']);
-        return response()->json(['data' => [
-            ...$sapeur->toArray(),
-            'type' => SapeurBusiness::typePrincipal($sapeur->statut_sapeur, $sapeur->statut_civil),
-        ]]);
+        return response()->json(['data' => $sapeur]);
     }
 }

@@ -238,7 +238,7 @@ class SapeurMutationTest extends TestCase
 
         $response
             ->assertStatus(200)
-            ->assertJsonPath('data.type', SapeurBusiness::TYPE_SAPEUR);
+            ->assertJsonPath('data.statut_sapeur', SapeurBusiness::STATUT_ACTIF);
 
         // Verify it's deleted via GET
         $getResponse = $this->json('GET', "/api/v2/sapeurs/{$this->sapeurId}/mutations");
@@ -299,7 +299,8 @@ class SapeurMutationTest extends TestCase
 
         $response
             ->assertStatus(200)
-            ->assertJsonPath('data.type', SapeurBusiness::TYPE_RECRUE);
+            ->assertJsonPath('data.statut_sapeur', SapeurBusiness::STATUT_JAMAIS)
+            ->assertJsonPath('data.statut_civil', SapeurBusiness::STATUT_JAMAIS);
         $this->assertDatabaseHas('sapeurs', [
             'id' => $this->sapeurId,
             'statut_sapeur' => SapeurBusiness::STATUT_JAMAIS,
@@ -395,7 +396,7 @@ class SapeurMutationTest extends TestCase
 
         $response
             ->assertStatus(200)
-            ->assertJsonPath('data.type', SapeurBusiness::TYPE_SAPEUR);
+            ->assertJsonPath('data.statut_sapeur', SapeurBusiness::STATUT_ACTIF);
     }
 
     /**
@@ -422,8 +423,7 @@ class SapeurMutationTest extends TestCase
             ->assertStatus(201)
             ->assertJsonPath('data.mutation.nature', SapeurBusiness::NATURE_CIVIL)
             ->assertJsonPath('data.statut_sapeur', SapeurBusiness::STATUT_ACTIF)
-            ->assertJsonPath('data.statut_civil', SapeurBusiness::STATUT_ACTIF)
-            ->assertJsonPath('data.type', SapeurBusiness::TYPE_SAPEUR);
+            ->assertJsonPath('data.statut_civil', SapeurBusiness::STATUT_ACTIF);
         $this->assertDatabaseHas('sapeurs', [
             'id' => $this->sapeurId,
             'statut_sapeur' => SapeurBusiness::STATUT_ACTIF,
@@ -456,7 +456,6 @@ class SapeurMutationTest extends TestCase
             ->assertStatus(201)
             ->assertJsonPath('data.statut_sapeur', SapeurBusiness::STATUT_INACTIF)
             ->assertJsonPath('data.statut_civil', SapeurBusiness::STATUT_ACTIF)
-            ->assertJsonPath('data.type', SapeurBusiness::TYPE_CIVIL)
             // L'année d'incorporation reste celle du service, pas de la période civile
             ->assertJsonPath('data.annee_incorporation', 2010);
     }
@@ -514,7 +513,6 @@ class SapeurMutationTest extends TestCase
         $response
             ->assertStatus(200)
             ->assertJsonPath('data.statut_sapeur', SapeurBusiness::STATUT_JAMAIS)
-            ->assertJsonPath('data.statut_civil', SapeurBusiness::STATUT_ACTIF)
-            ->assertJsonPath('data.type', SapeurBusiness::TYPE_CIVIL);
+            ->assertJsonPath('data.statut_civil', SapeurBusiness::STATUT_ACTIF);
     }
 }

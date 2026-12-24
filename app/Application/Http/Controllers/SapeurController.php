@@ -21,11 +21,6 @@ class SapeurController extends Controller
         $data['fonction_id'] = $data['fonction_id'] ?? 0;
         $data['grade_id'] = $data['grade_id'] ?? 0;
         $data['avs_statut'] = SapeurBusiness::avsStatut($sapeur->no_avs);
-        // FIXME: à supprimer une fois les apps mobiles migrées sur statut_sapeur / statut_civil
-        $data['type'] = SapeurBusiness::typePrincipal($sapeur->statut_sapeur, $sapeur->statut_civil);
-        // FIXME: à supprimer une fois les apps mobiles migrées sur statut_sapeur / statut_civil
-        $data['actif'] = $data['statut_sapeur'] === SapeurBusiness::STATUT_ACTIF
-            || $data['statut_civil'] === SapeurBusiness::STATUT_ACTIF;
 
         return $data;
     }

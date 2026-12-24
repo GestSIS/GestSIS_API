@@ -36,23 +36,23 @@ class SapeurTest extends TestCase
     /**
      * Les champs booléens du sapeur sont exposés en true/false dans l'API
      */
-    public function testIndexExposeLesBooleensSapeur()
+    public function testShowExposeLesBooleensSapeur()
     {
-        Sapeur::factory()->create([
+        $sapeur = Sapeur::factory()->create([
             'localite_id' => $this->localiteId,
         ]);
 
-        $response = $this->json('GET', '/api/v2/sapeurs');
+        $response = $this->json('GET', "/api/v2/sapeurs/{$sapeur->id}");
 
         $response->assertStatus(200);
-        $this->assertIsBool($response->json('data.0.actif'));
+        $this->assertIsBool($response->json('data.porteur'));
+        $this->assertIsBool($response->json('data.cotisation_avs'));
     }
 
     /**
-     * Le type principal reste exposé (affichage, anciennes versions de l'app mobile qui
-     * filtrent sur `type`) : un ancien sapeur resté civil apparaît comme civil.
+     * Un ancien sapeur resté civil expose ses deux statuts
      */
-    public function testIndexExposeLesStatutsEtLeTypePrincipal()
+    public function testIndexExposeLesStatuts()
     {
         $sapeur = Sapeur::factory()->ancienSapeurCivil()->create(['localite_id' => $this->localiteId]);
 
@@ -62,7 +62,6 @@ class SapeurTest extends TestCase
         $data = collect($response->json('data'))->firstWhere('id', $sapeur->id);
         $this->assertSame(SapeurBusiness::STATUT_INACTIF, $data['statut_sapeur']);
         $this->assertSame(SapeurBusiness::STATUT_ACTIF, $data['statut_civil']);
-        $this->assertSame(SapeurBusiness::TYPE_CIVIL, $data['type']);
     }
 
     public function testIndexExposeLeStatutIbanSansLIban(): void
@@ -123,7 +122,7 @@ class SapeurTest extends TestCase
             ->assertStatus(200)
             ->assertJsonStructure([
                 'data' => [
-                    '*' => ['id', 'nom', 'prenom', 'fonction_id', 'actif']
+                    '*' => ['id', 'nom', 'prenom', 'fonction_id', 'statut_sapeur', 'statut_civil']
                 ]
             ]);
 
@@ -215,8 +214,7 @@ class SapeurTest extends TestCase
             ->assertJsonPath('data.prenom', $data['prenom'])
             ->assertJsonPath('data.fonction_id', 0)
             ->assertJsonPath('data.statut_sapeur', SapeurBusiness::STATUT_ACTIF)
-            ->assertJsonPath('data.statut_civil', SapeurBusiness::STATUT_JAMAIS)
-            ->assertJsonPath('data.type', SapeurBusiness::TYPE_SAPEUR);
+            ->assertJsonPath('data.statut_civil', SapeurBusiness::STATUT_JAMAIS);
 
         $sapeurId = $response->json('data.id');
         $this->assertNotNull($sapeurId);
@@ -514,7 +512,6 @@ class SapeurTest extends TestCase
             ->assertStatus(201)
             ->assertJsonPath('data.statut_sapeur', SapeurBusiness::STATUT_JAMAIS)
             ->assertJsonPath('data.statut_civil', SapeurBusiness::STATUT_ACTIF)
-            ->assertJsonPath('data.type', SapeurBusiness::TYPE_CIVIL)
             ->assertJsonPath('data.annee_incorporation', '');
         $this->assertDatabaseHas('mutations', [
             'sapeur_id' => $response->json('data.id'),
@@ -628,24 +625,6 @@ class SapeurTest extends TestCase
         $this->assertContains($civil->id, $ids);
         $this->assertNotContains($ancienSapeur->id, $ids);
         $this->assertNotContains($recrue->id, $ids);
-    }
-
-    /**
-     * Champ actif calculé, gardé pour les anciennes versions des apps mobiles
-     */
-    public function testIndexCalculeActifDepuisLesStatuts(): void
-    {
-        $sapeur = Sapeur::factory()->create(['localite_id' => $this->localiteId]);
-        $civil = Sapeur::factory()->civil()->create(['localite_id' => $this->localiteId]);
-        $ancienSapeur = Sapeur::factory()->inactif()->create(['localite_id' => $this->localiteId]);
-        $recrue = Sapeur::factory()->recrue()->create(['localite_id' => $this->localiteId]);
-
-        $actifs = collect($this->json('GET', '/api/v2/sapeurs')->assertStatus(200)->json('data'))->pluck('actif', 'id');
-
-        $this->assertTrue($actifs[$sapeur->id]);
-        $this->assertTrue($actifs[$civil->id]);
-        $this->assertFalse($actifs[$ancienSapeur->id]);
-        $this->assertFalse($actifs[$recrue->id]);
     }
 
     public function testIndexFiltreActifGardeLesSapeursEtCivilsActifs(): void

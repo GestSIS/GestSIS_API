@@ -38,14 +38,6 @@ use Z38\SwissPayment\IBAN;
 
 class SapeurBusiness
 {
-    /**
-     * Type principal, calculé (voir typePrincipal())
-     * FIXME: à supprimer une fois les apps mobiles migrées sur statut_sapeur / statut_civil
-     */
-    public const TYPE_SAPEUR = 0;
-    public const TYPE_CIVIL = 1;
-    public const TYPE_RECRUE = 2;
-
     /** Nature d'une mutation */
     public const NATURE_SAPEUR = 0;
     public const NATURE_CIVIL = 1;
@@ -112,23 +104,6 @@ class SapeurBusiness
             'statut_sapeur' => $statut(self::NATURE_SAPEUR, 3),
             'statut_civil' => $statut(self::NATURE_CIVIL, 0),
         ];
-    }
-
-    /**
-     * Type principal, pour la compatibilité des anciennes versions des apps mobiles :
-     * sapeur actif > civil actif > ancien sapeur > ancien civil, recrue sinon. Une
-     * personne peut être à la fois sapeur et civil : utiliser statut_sapeur / statut_civil.
-     * FIXME: à supprimer une fois les apps mobiles migrées sur statut_sapeur / statut_civil
-     */
-    public static function typePrincipal(int $statutSapeur, int $statutCivil): int
-    {
-        return match (true) {
-            $statutSapeur === self::STATUT_ACTIF => self::TYPE_SAPEUR,
-            $statutCivil === self::STATUT_ACTIF => self::TYPE_CIVIL,
-            $statutSapeur === self::STATUT_INACTIF => self::TYPE_SAPEUR,
-            $statutCivil === self::STATUT_INACTIF => self::TYPE_CIVIL,
-            default => self::TYPE_RECRUE,
-        };
     }
 
     private static function anneeIncorporation($mutations)
@@ -776,7 +751,7 @@ class SapeurBusiness
     /**
      * Met à jour les statuts après une modification des mutations et les retourne.
      *
-     * @return array{annee_incorporation: mixed, statut_sapeur: int, statut_civil: int, type: int}
+     * @return array{annee_incorporation: mixed, statut_sapeur: int, statut_civil: int}
      */
     private static function majStatutsSapeur(int $sapeurId, $mutations): array
     {
@@ -787,7 +762,6 @@ class SapeurBusiness
             "annee_incorporation" => $sapeur->annee_incorporation,
             "statut_sapeur" => $sapeur->statut_sapeur,
             "statut_civil" => $sapeur->statut_civil,
-            "type" => self::typePrincipal($sapeur->statut_sapeur, $sapeur->statut_civil),
         ];
     }
 
@@ -845,7 +819,7 @@ class SapeurBusiness
      * historique (exercice, intervention, écriture ou travail). La dernière mutation
      * d'un civil ne se supprime pas : il faudrait supprimer la personne.
      *
-     * @return array{annee_incorporation: mixed, statut_sapeur: int, statut_civil: int, type: int}
+     * @return array{annee_incorporation: mixed, statut_sapeur: int, statut_civil: int}
      */
     public static function removeMutation(int $sapeurId, int $mutationId): array
     {
