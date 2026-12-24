@@ -8,6 +8,7 @@ use App\Domaine\Business\SapeurBusiness;
 use App\Models\Sapeur;
 use App\Models\SapeurTelephone;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class SapeurTest extends TestCase
@@ -314,6 +315,46 @@ class SapeurTest extends TestCase
 
         $response->assertStatus(200);
         $this->assertEquals('', $sapeur->fresh()->iban);
+    }
+
+    #[DataProvider('ibanStatuts')]
+    public function testCreationDefinitLeStatutIban(?string $iban, int $expected): void
+    {
+        foreach ([SapeurBusiness::NATURE_SAPEUR, SapeurBusiness::NATURE_CIVIL] as $nature) {
+            $response = $this->json('POST', '/api/v2/sapeurs', [
+                ...Sapeur::factory()->make(['localite_id' => $this->localiteId, 'iban' => $iban])->toArray(),
+                'incorporation' => '2024-03-01',
+                'nature' => $nature,
+            ]);
+
+            $response->assertStatus(201);
+            $this->assertSame($expected, Sapeur::find($response->json('data.id'))->iban_statut);
+        }
+    }
+
+    public static function ibanStatuts(): array
+    {
+        return [
+            'valide' => ['CH93 0076 2011 6238 5295 7', 1],
+            'invalide' => ['CH93 0076 2011 6238 5295 8', 0],
+            'vide' => [null, 0],
+        ];
+    }
+
+    public function testUpdateMetAJourLeStatutIban(): void
+    {
+        $sapeur = Sapeur::factory()->create(['localite_id' => $this->localiteId, 'iban' => '', 'iban_statut' => 0]);
+        $url = '/api/v2/sapeurs/' . $sapeur->id;
+
+        $this->json('PUT', $url, ['iban' => 'CH93 0076 2011 6238 5295 7'])->assertStatus(200);
+        $this->assertSame(1, $sapeur->fresh()->iban_statut);
+
+        // Une modification sans l'IBAN garde le statut
+        $this->json('PUT', $url, ['profession' => 'Menuisier'])->assertStatus(200);
+        $this->assertSame(1, $sapeur->fresh()->iban_statut);
+
+        $this->json('PUT', $url, ['iban' => null])->assertStatus(200);
+        $this->assertSame(0, $sapeur->fresh()->iban_statut);
     }
 
     public function testUpdateSapeurReturnsErrorWhenNotFound()

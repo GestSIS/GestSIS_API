@@ -224,12 +224,11 @@ class SapeurBusiness
 
     public static function createSapeur($data)
     {
-        //TODO: Add iban statut système validation
         if (!self::estAvsValide($data['no_avs'] ?? null)) {
             throw new NotReportableException(['no_avs' => 'Numéro AVS invalide.']);
         }
         $data = self::normalizeNullableFields($data);
-        $data['iban_statut'] = 1;
+        $data['iban_statut'] = self::ibanStatut($data['iban'] ?? null);
         $data['porteur'] = false;
         // Statuts et année d'incorporation découlent de la mutation ajoutée ensuite
         $sapeur = Sapeur::create($data);
@@ -245,12 +244,11 @@ class SapeurBusiness
 
     public static function createCivil($data)
     {
-        //TODO: Add iban statut système validation
         if (!self::estAvsValide($data['no_avs'] ?? null)) {
             throw new NotReportableException(['no_avs' => 'Numéro AVS invalide.']);
         }
         $data = self::normalizeNullableFields($data);
-        $data['iban_statut'] = 1;
+        $data['iban_statut'] = self::ibanStatut($data['iban'] ?? null);
         $data['porteur'] = false;
         $data['date_naissance'] = Carbon::yesterday();
         $sapeur = Sapeur::create($data);
@@ -286,6 +284,14 @@ class SapeurBusiness
         } catch (InvalidArgumentException) {
             return false;
         }
+    }
+
+    /**
+     * Valeur de iban_statut : 1 si l'IBAN est renseigné et valide, 0 s'il est vide ou invalide.
+     */
+    public static function ibanStatut(?string $iban): int
+    {
+        return trim((string) $iban) !== '' && self::estIbanValide($iban) ? 1 : 0;
     }
 
     /**
@@ -363,7 +369,7 @@ class SapeurBusiness
         }
 
         $data = self::normalizeNullableFields($data);
-        $data['iban_statut'] = 1;
+        $data['iban_statut'] = self::ibanStatut($data['iban'] ?? null);
         $data['porteur'] = false;
 
         $telephones = $data['telephones'] ?? [];
@@ -416,6 +422,9 @@ class SapeurBusiness
         }
 
         $data = self::normalizeNullableFields($data);
+        if (array_key_exists('iban', $data)) {
+            $data['iban_statut'] = self::ibanStatut($data['iban']);
+        }
         $sapeur = Sapeur::findOrFail($sapeurId);
         $sapeur->update($data);
         return $sapeur;

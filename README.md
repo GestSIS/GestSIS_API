@@ -358,6 +358,9 @@ Les tâches cron sont définies dans `cron.sh` :
 ```bash
 # Mise à jour du statut actif des sapeurs (toutes les bases)
 php artisan dbs:sapeurs-actif-status
+
+# Vérification de l'IBAN des sapeurs (iban_statut : 1 valide, 0 invalide ou vide)
+php artisan dbs:iban-statut
 ```
 
 ## 🧪 Tests
