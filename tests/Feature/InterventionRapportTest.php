@@ -7,7 +7,6 @@ use App\Domaine\Business\ImputationBusiness;
 use App\Models\Ecriture;
 use App\Models\Intervention;
 use App\Models\InterventionMateriel;
-use App\Models\Materiel;
 use App\Models\MaterielType;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -20,25 +19,25 @@ class InterventionRapportTest extends TestCase
     use DatabaseTransactions;
 
     /**
-     * Intervention avec un ancien matériel sans unité (3) puis un type avec ses heures d'utilisation (2, 6.5 h).
+     * Intervention avec un type sans heures (3) puis un type avec ses heures d'utilisation (2, 6.5 h).
      */
     private function interventionAvecMateriel(): Intervention
     {
         $intervention = Intervention::factory()->create();
-        $materiel = Materiel::create(['designation' => 'Tuyau', 'statut' => 1, 'tri' => 1, 'forfait' => 0, 'unite' => 0]);
-        $type = MaterielType::factory()->create(['designation' => 'Motopompe', 'a_heures_utilisation' => true]);
+        $tuyau = MaterielType::factory()->create(['designation' => 'Tuyau']);
+        $motopompe = MaterielType::factory()->create(['designation' => 'Motopompe', 'a_heures_utilisation' => true]);
 
-        InterventionMateriel::factory()->create([
-            'intervention_id' => $intervention->id, 'materiel_id' => $materiel->id, 'quantite' => 3,
+        InterventionMateriel::factory()->pourType($tuyau)->create([
+            'intervention_id' => $intervention->id, 'quantite' => 3,
         ]);
-        InterventionMateriel::factory()->pourType($type)->create([
+        InterventionMateriel::factory()->pourType($motopompe)->create([
             'intervention_id' => $intervention->id, 'quantite' => 2, 'heures_utilisation' => 6.5,
         ]);
 
         return $intervention;
     }
 
-    public function testLeRapportListeLesDeuxSortesDeLignes(): void
+    public function testLeRapportListeLeMateriel(): void
     {
         $intervention = $this->interventionAvecMateriel();
 
@@ -55,8 +54,8 @@ class InterventionRapportTest extends TestCase
         $this->get("/api/v2/interventions/{$intervention->id}/rapport?materiel=true", ['Sis-Key' => 1])->assertOk();
 
         $this->assertEquals([
-            ['designation' => 'Tuyau', 'quantite' => 3, 'unite' => '', 'heures' => null],
-            ['designation' => 'Motopompe', 'quantite' => 2, 'unite' => '', 'heures' => 6.5],
+            ['designation' => 'Tuyau', 'quantite' => 3, 'heures' => null],
+            ['designation' => 'Motopompe', 'quantite' => 2, 'heures' => 6.5],
         ], $data['materiels']);
     }
 

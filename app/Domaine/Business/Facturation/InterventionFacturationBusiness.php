@@ -167,9 +167,6 @@ class InterventionFacturationBusiness
 
         $unites = collect();
         if ($data['tarif_id'] !== null) {
-            if ($materiel->materiel_type_id === null) {
-                throw new InvalidActionException(message: "Ce matériel vient de l'ancienne liste et ne peut pas être facturé.");
-            }
             $tarif = Tarif::with('composantes')
                 ->where('tarif_grille_id', $facturation->tarif_grille_id)
                 ->where('section', TarifBusiness::SECTION_MATERIEL)

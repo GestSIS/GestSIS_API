@@ -3,11 +3,8 @@
 namespace App\Domaine\Business;
 
 use App\Domaine\Exceptions\ArrayException;
-use App\Domaine\Exceptions\InvalidActionException;
 use App\Models\Intervention;
-use App\Models\InterventionMateriel;
 use App\Models\InterventionTraitement;
-use App\Models\Materiel;
 use App\Models\MissionType;
 use App\Models\StatIntervention;
 use App\Models\Telephone;
@@ -95,14 +92,6 @@ class InterventionParamBusiness
     public static function supprimerTelephone($id)
     {
         Telephone::whereId($id)->delete();
-    }
-
-    public static function supprimerMateriel($id)
-    {
-        if (InterventionMateriel::where('materiel_id', $id)->exists()) {
-            throw new InvalidActionException([], 'Impossible de supprimer ce matériel, celui-ci est utilisé dans une intervention.');
-        }
-        Materiel::whereId($id)->delete();
     }
 
     public static function ajouterTraitement($data)

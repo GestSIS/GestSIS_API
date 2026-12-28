@@ -2,10 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Domaine\Business\ImputationBusiness;
 use App\Models\Intervention;
 use App\Models\InterventionMateriel;
-use App\Models\Materiel;
 use App\Models\MaterielType;
 use Exception;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -41,7 +39,8 @@ class InterventionMaterielTest extends TestCase
                 'data' => [
                     '*' => [
                         'intervention_id',
-                        'materiel_id'
+                        'materiel_type_id',
+                        'designation',
                     ]
                 ]
             ]);
@@ -64,38 +63,6 @@ class InterventionMaterielTest extends TestCase
             ->assertJson([
                 'data' => true
             ]);
-    }
-
-    /**
-     * Ajouter deux fois le même matériel renvoie une erreur propre, pas un crash
-     *
-     * @return void
-     * @throws Exception
-     */
-    public function testAddInterventionMaterielDuplicatRefuse()
-    {
-        $materiel = InterventionMateriel::factory()->make()->toArray();
-
-        $this->json('POST', '/api/v2/interventions/' . $this->interventionId . '/materiels', ['materiels' => [$materiel]])
-            ->assertStatus(201)
-            ->assertJsonMissingPath('error');
-
-        $response = $this->json(
-            'POST',
-            '/api/v2/interventions/' . $this->interventionId . '/materiels',
-            ['materiels' => [['materiel_id' => $materiel['materiel_id'], 'quantite' => 99]]]
-        );
-
-        $response
-            ->assertStatus(422)
-            ->assertJsonPath('errors.materiel_id', 'Matériel déjà présent');
-
-        // La quantité d'origine n'a pas été écrasée et il n'y a qu'une seule ligne
-        $lignes = InterventionMateriel::where('intervention_id', $this->interventionId)
-            ->where('materiel_id', $materiel['materiel_id'])
-            ->get();
-        $this->assertCount(1, $lignes);
-        $this->assertEquals($materiel['quantite'], $lignes[0]->quantite);
     }
 
     /**
@@ -142,14 +109,6 @@ class InterventionMaterielTest extends TestCase
         $response->assertStatus(204);
     }
 
-    private function materiel(array $extra = []): Materiel
-    {
-        return Materiel::create(array_merge(
-            ['designation' => 'Ancien matériel', 'statut' => 1, 'tri' => 1, 'forfait' => 0, 'unite' => 0],
-            $extra
-        ));
-    }
-
     public function testAjouterUnTypeDeMateriel(): void
     {
         // Non disponible en intervention : accepté quand même, une saisie hors ligne
@@ -162,12 +121,10 @@ class InterventionMaterielTest extends TestCase
             ->assertStatus(201)
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.materiel_type_id', $type->id)
-            ->assertJsonPath('data.0.materiel_id', null)
             ->assertJsonPath('data.0.designation', $type->designation)
             ->assertJsonPath('data.0.quantite', '2.00')
             ->assertJsonPath('data.0.heures_utilisation', '6.50')
-            ->assertJsonPath('data.0.a_heures_utilisation', true)
-            ->assertJsonPath('data.0.unite_abreviation', 'pce');
+            ->assertJsonPath('data.0.a_heures_utilisation', true);
     }
 
     public function testModifierLesHeuresDUtilisation(): void
@@ -189,40 +146,15 @@ class InterventionMaterielTest extends TestCase
         $modifier(['quantite' => 3, 'heures_utilisation' => 10000])->assertStatus(422)->assertJsonValidationErrors('materiels.0.heures_utilisation');
     }
 
-    public function testAncienMaterielSansUniteRenvoieSaDesignationEtPiece(): void
+    public function testUneLigneSansTypeEstRefusee(): void
     {
-        $materiel = $this->materiel();
-        $url = "/api/v2/interventions/{$this->interventionId}/materiels";
-
-        $creation = $this->json('POST', $url, [
-            'materiels' => [['materiel_id' => $materiel->id, 'quantite' => 2]],
-        ], ['Sis-Key' => 1])->assertStatus(201);
-        $modification = $this->json('PUT', $url, [
-            'materiels' => [['id' => $creation->json('data.0.id'), 'quantite' => 5]],
-        ], ['Sis-Key' => 1])->assertStatus(200)->assertJsonPath('data.0.quantite', '5.00');
-        $lecture = $this->json('GET', $url, [], ['Sis-Key' => 1])->assertStatus(200);
-
-        foreach ([$creation, $modification, $lecture] as $response) {
-            $response
-                ->assertJsonPath('data.0.materiel_id', $materiel->id)
-                ->assertJsonPath('data.0.materiel_type_id', null)
-                ->assertJsonPath('data.0.designation', 'Ancien matériel')
-                ->assertJsonPath('data.0.type_unite_id', ImputationBusiness::UNITE_PIECE)
-                ->assertJsonPath('data.0.unite_abreviation', 'pce');
-        }
-    }
-
-    public function testLesDeuxIdentifiantsOuAucunSontRefuses(): void
-    {
-        $materiel = $this->materiel();
-        $type = MaterielType::factory()->create();
-
-        foreach ([['materiel_id' => $materiel->id, 'materiel_type_id' => $type->id], []] as $identifiants) {
+        // Un mobile antérieur à 2.7.0 envoie encore l'ancien `materiel_id`.
+        foreach ([['materiel_id' => 1], []] as $identifiants) {
             $this->json('POST', "/api/v2/interventions/{$this->interventionId}/materiels", [
                 'materiels' => [[...$identifiants, 'quantite' => 2]],
             ], ['Sis-Key' => 1])
                 ->assertStatus(422)
-                ->assertJsonValidationErrors('materiels.0.materiel_id');
+                ->assertJsonValidationErrors('materiels.0.materiel_type_id');
         }
 
         $this->assertDatabaseMissing('intervention_materiel', ['intervention_id' => $this->interventionId]);
@@ -241,5 +173,10 @@ class InterventionMaterielTest extends TestCase
             ->assertJsonPath('errors.materiel_type_id', 'Matériel déjà présent');
 
         $this->assertSame(['2.00'], InterventionMateriel::where('intervention_id', $this->interventionId)->pluck('quantite')->all());
+    }
+
+    public function testLAncienneListeDeMaterielNExistePlus(): void
+    {
+        $this->json('GET', '/api/v2/materiels', [], ['Sis-Key' => 1])->assertNotFound();
     }
 }

@@ -617,7 +617,7 @@ class InterventionBusiness
                 $mat->save();
             } catch (UniqueConstraintViolationException) {
                 throw new ArrayException(
-                    [isset($materiel['materiel_type_id']) ? 'materiel_type_id' : 'materiel_id' => 'Matériel déjà présent'],
+                    ['materiel_type_id' => 'Matériel déjà présent'],
                     "Ce matériel est déjà attribué à l'intervention, modifiez plutôt sa quantité."
                 );
             }
@@ -825,8 +825,6 @@ class InterventionBusiness
                 ->map(fn (InterventionMateriel $ligne): array => [
                     'designation' => $ligne->designation,
                     'quantite' => (float) $ligne->quantite,
-                    // L'unité « pièce » est sous-entendue
-                    'unite' => $ligne->type_unite_id === ImputationBusiness::UNITE_PIECE ? '' : $ligne->unite_abreviation,
                     'heures' => $ligne->heures_utilisation === null ? null : (float) $ligne->heures_utilisation,
                 ])
                 ->all();

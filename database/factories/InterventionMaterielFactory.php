@@ -25,15 +25,15 @@ class InterventionMaterielFactory extends Factory
         return [
             'intervention_id' => 1,
             'quantite' => $this->faker->numberBetween(1, 12),
-            'materiel_id' => $this->faker->numberBetween(1, 5),
+            'materiel_type_id' => MaterielType::factory(),
         ];
     }
 
     /**
-     * Ligne rattachée à un type de matériel plutôt qu'à un ancien matériel.
+     * Ligne rattachée à un type de matériel existant.
      */
     public function pourType(MaterielType $type): static
     {
-        return $this->state(['materiel_id' => null, 'materiel_type_id' => $type->id]);
+        return $this->state(['materiel_type_id' => $type->id]);
     }
 }

@@ -37,7 +37,6 @@ class DatabaseSeeder extends Seeder
         $this->call(HangarTableSeeder::class);
         $this->call(VehiculeTableSeeder::class);
         $this->call(ArticleTableSeeder::class);
-        $this->call(MaterielTableSeeder::class);
 
         // Médecins de référence
         $this->call(MedecinTableSeeder::class);

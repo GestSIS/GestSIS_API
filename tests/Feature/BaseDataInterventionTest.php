@@ -143,28 +143,6 @@ class BaseDataInterventionTest extends TestCase
     }
 
     /**
-     * Test index vehicules
-     *
-     * @return void
-     * @throws Exception
-     */
-    public function testMaterielsIndexOk()
-    {
-        $response = $this->json('GET', "/api/v2/materiels/");
-
-        $response
-            ->assertStatus(200)
-            ->assertJsonStructure([
-                'data' => [
-                    '*' => [
-                        'id',
-                        'designation'
-                    ]
-                ]
-            ]);
-    }
-
-    /**
      * Test index telephones
      *
      * @return void

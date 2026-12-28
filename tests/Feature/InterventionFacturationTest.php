@@ -257,16 +257,6 @@ class InterventionFacturationTest extends TestCase
             ->assertJsonPath('data.facturation_heures', null);
     }
 
-    public function testAncienMaterielCannotHaveTarif(): void
-    {
-        $materiel = InterventionMateriel::factory()->create(['intervention_id' => $this->intervention->id]);
-        $tarif = $this->tarif(TarifBusiness::SECTION_MATERIEL, [ImputationBusiness::UNITE_PIECE => 10]);
-        $choix = ['tarif_id' => $tarif->id, 'facturation_quantite' => 1, 'facturation_heures' => null];
-
-        $this->appel('PUT', "facturation/materiels/$materiel->id", $choix)->assertStatus(422);
-        $this->appel('PUT', "facturation/materiels/$materiel->id", ['tarif_id' => null] + $choix)->assertStatus(200);
-    }
-
     public function testTravailTarifMustHaveUniteOfFiche(): void
     {
         $travail = $this->travail();
