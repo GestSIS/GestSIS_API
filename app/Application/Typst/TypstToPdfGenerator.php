@@ -25,6 +25,7 @@ enum TypstTemplate: string
     case Trombinoscope = 'trombinoscope';
     case ArticlesPourSapeur = 'articles-pour-sapeur';
     case Facture = 'facture';
+    case FormulaireEca = 'formulaire-eca';
 }
 
 class TypstToPdfGenerator

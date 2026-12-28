@@ -19,6 +19,7 @@ use App\Models\SmsNumero;
 use App\Models\ConvocationParam;
 use App\Models\MaterielEventType;
 use App\Models\MaterielType;
+use App\Models\StatFederal;
 use App\Models\TuyauDiametre;
 use App\Support\Sis;
 use Illuminate\Console\Command;
@@ -63,6 +64,24 @@ class DbsFix extends Command
             // Numérote les emplacements de 1 à n dans l'ordre de l'arbre, en gardant l'ordre
             // actuel dans chaque parent. Peut être relancé sans effet.
             TreeOrder::renumber(Emplacement::class);
+
+            // Libellés des statistiques fédérales sur le formulaire de l'ECA
+            $descriptions = [
+                1 => 'Lutte contre le feu',
+                2 => 'Evènements dus à la nature',
+                3 => 'Secours routier',
+                4 => 'Assistance technique',
+                5 => 'Défense hydrocarbure',
+                6 => 'Défense chimique incl. Interventions B',
+                7 => 'Défense radioprotection',
+                8 => 'Intervention dans le domaine ferroviaire',
+                9 => 'Installation de détection automatique (IDA) sans intervention et fausses alarmes',
+                10 => 'Diverses interventions (lié à une alarme)',
+                11 => 'Prestations de service',
+            ];
+            foreach ($descriptions as $id => $description) {
+                StatFederal::where('id', $id)->update(['description' => $description]);
+            }
 
             printf("\n");
         });

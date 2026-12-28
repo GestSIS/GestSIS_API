@@ -67,6 +67,7 @@ use App\Application\Http\Controllers\FactureController;
 use App\Application\Http\Controllers\FactureRappelController;
 use App\Application\Http\Controllers\FactureStatutController;
 use App\Application\Http\Controllers\FonctionController;
+use App\Application\Http\Controllers\FormulaireEcaController;
 use App\Application\Http\Controllers\FraisIndemniteAnnuelController;
 use App\Application\Http\Controllers\FraisIndemniteAnnuelTypeController;
 use App\Application\Http\Controllers\FraisIndemniteTypeController;
@@ -282,6 +283,10 @@ Route::group(['prefix' => 'v2', 'middleware' => [HttpLogger::class, DbSelector::
         Route::get('statistiques/{id}/permis', [SapeurStatistiqueController::class, 'permis']);
         Route::get('statistiques/{id}/localite', [SapeurStatistiqueController::class, 'localite']);
     });
+
+    // Formulaire ECA : effectif et interventions, les deux droits sont requis
+    Route::get('statistiques/{id}/formulaire-eca', [FormulaireEcaController::class, 'show'])
+        ->middleware(['jwtTokenRole:sapeur.lecture', 'jwtTokenRole:intervention.lecture']);
 
     Route::group(['middleware' => 'jwtTokenRole:sapeur.lecture'], function () {
         // Détail complet (n° AVS, IBAN, adresse…) : réservé à la gestion des sapeurs.
