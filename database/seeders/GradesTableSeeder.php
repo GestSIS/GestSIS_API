@@ -23,10 +23,11 @@ class GradesTableSeeder extends Seeder
             ['id' => '6',  'designation' => 'Caporal',            'abreviation' => 'Cpl',  'groupe' => '2', 'tri' => '75'],
             ['id' => '7',  'designation' => 'Appointé',           'abreviation' => 'App',  'groupe' => '3', 'tri' => '70'],
             ['id' => '8',  'designation' => 'Sergent-major',      'abreviation' => 'Sgtm', 'groupe' => '2', 'tri' => '82'],
-            ['id' => '9',  'designation' => 'Major',              'abreviation' => 'Maj',  'groupe' => '1', 'tri' => '99'],
+            ['id' => '9',  'designation' => 'Major',              'abreviation' => 'Maj',  'groupe' => '1', 'tri' => '100'],
             ['id' => '10', 'designation' => 'Soldat',             'abreviation' => 'Sdt',  'groupe' => '3', 'tri' => '65'],
             ['id' => '11', 'designation' => 'Candidats',          'abreviation' => 'Cand', 'groupe' => '3', 'tri' => '60'],
-            ['id' => '12', 'designation' => 'Adjudant',           'abreviation' => 'Adj',  'groupe' => '1', 'tri' => '87'],
+            ['id' => '12', 'designation' => 'Adjudant',           'abreviation' => 'Adj',  'groupe' => '2', 'tri' => '87'],
+            ['id' => '13', 'designation' => 'Capitaine instructeur', 'abreviation' => 'Cap instr', 'groupe' => '4', 'tri' => '99'],
         ]);
     }
 }

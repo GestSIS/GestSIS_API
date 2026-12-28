@@ -12,6 +12,7 @@ use App\Models\Decompte;
 use App\Models\Ecriture;
 use App\Models\Emplacement;
 use App\Models\Fonction;
+use App\Models\Grade;
 use App\Models\Localite;
 use App\Models\LocaliteSis;
 use App\Models\Sms;
@@ -81,6 +82,27 @@ class DbsFix extends Command
             ];
             foreach ($descriptions as $id => $description) {
                 StatFederal::where('id', $id)->update(['description' => $description]);
+            }
+
+            // L'adjudant est un sous-officier
+            Grade::where('designation', 'Adjudant')->update(['groupe' => Grade::GROUPE_SOUS_OFFICIER]);
+
+            // Grade « Capitaine instructeur », placé juste au-dessus de Capitaine : le formulaire de l'ECA
+            // retient le grade au tri le plus élevé. Rien à faire si le SIS a déjà un grade d'instructeur.
+            $triCapitaine = Grade::where('designation', 'Capitaine')->max('tri');
+            if ($triCapitaine === null) {
+                printf("Aucun grade Capitaine : grade Capitaine instructeur non créé\n");
+            } elseif (!Grade::where('groupe', Grade::GROUPE_INSTRUCTEUR)->exists()) {
+                // Libère la place si un grade (Major) la prend déjà
+                if (Grade::where('tri', $triCapitaine + 1)->exists()) {
+                    Grade::where('tri', '>', $triCapitaine)->increment('tri');
+                }
+                Grade::create([
+                    'designation' => 'Capitaine instructeur',
+                    'abreviation' => 'Cap instr',
+                    'groupe' => Grade::GROUPE_INSTRUCTEUR,
+                    'tri' => $triCapitaine + 1,
+                ]);
             }
 
             printf("\n");

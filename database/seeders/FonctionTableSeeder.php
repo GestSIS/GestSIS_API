@@ -17,7 +17,7 @@ class FonctionTableSeeder extends Seeder
         DB::table('fonctions')->insert([
             ['id' => 1, 'nom' => 'Commandant', 'abreviation' => 'Cdt', 'tri' => 100, 'cumulable' => false],
             ['id' => 2, 'nom' => 'Vice-commandant', 'abreviation' => 'RCdt', 'tri' => 98, 'cumulable' => false],
-            ['id' => 3, 'nom' => 'Resp . Instruction', 'abreviation' => 'RInst', 'tri' => 90, 'cumulable' => true],
+            ['id' => 3, 'nom' => 'Resp. Instruction', 'abreviation' => 'RInst', 'tri' => 90, 'cumulable' => true],
             ['id' => 4, 'nom' => 'Caissier', 'abreviation' => 'Caissier', 'tri' => 82, 'cumulable' => true],
             ['id' => 5, 'nom' => 'Fourrier', 'abreviation' => 'Four', 'tri' => 80, 'cumulable' => true],
             ['id' => 6, 'nom' => 'Resp. Matériel', 'abreviation' => 'RPAM', 'tri' => 72, 'cumulable' => true],
