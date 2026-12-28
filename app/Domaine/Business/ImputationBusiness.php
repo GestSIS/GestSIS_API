@@ -383,10 +383,6 @@ class ImputationBusiness
         //   toutes périodes de la fonction confondues (une seule écriture)
         // - Se limite aux périodes où le sapeur est incorporé (mutations sapeur ou civiles), même si sa fonction n'est pas terminée
 
-        $fraisIndemnitesTypes = FraisIndemniteAnnuelType::with('fraisIndemniteAnnuels')->get();
-
-        $indexedFonctions = Fonction::pluck('nom', 'id');
-
         // FIXME: regénérer que pour les sapeurs ne possédants pas d'indemnités ???
 
         // Vérifier qu'aucune indemnité n'est déjà payée
@@ -398,6 +394,24 @@ class ImputationBusiness
         ) {
             throw new ArrayException([], 'Des indemnités annuelles sont déjà facturées dans un décompte.');
         }
+
+        // Suppression des indemnités annuelles existantes et régénération, de façon atomique
+        self::remplacerEcritures([
+            ['exercice_comptable_id', $exerciceComptableId],
+            ['module', self::ECRITURE_MODULE_FRAIS_INDEMNITE_ANNUEL]
+        ], self::ecrituresAnnuelles($exerciceComptableId));
+    }
+
+    /**
+     * Calcule les écritures annuelles dues pour un exercice comptable, sans rien enregistrer
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function ecrituresAnnuelles(int $exerciceComptableId): array
+    {
+        $fraisIndemnitesTypes = FraisIndemniteAnnuelType::with('fraisIndemniteAnnuels')->get();
+
+        $indexedFonctions = Fonction::pluck('nom', 'id');
 
         // Exercice comptable
         $exerciceComptable = ExerciceComptable::find($exerciceComptableId);
@@ -504,11 +518,7 @@ class ImputationBusiness
             }
         }
 
-        // Suppression des indemnités annuelles existantes et régénération, de façon atomique
-        self::remplacerEcritures([
-            ['exercice_comptable_id', $exerciceComptableId],
-            ['module', self::ECRITURE_MODULE_FRAIS_INDEMNITE_ANNUEL]
-        ], $ecritures);
+        return $ecritures;
     }
 
     public static function annulerImputationExercice($exerciceId)
