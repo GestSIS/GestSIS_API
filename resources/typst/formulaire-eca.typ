@@ -11,7 +11,7 @@
 #set text(size: 10pt, lang: "fr")
 
 #let note(numero) = super[#numero]
-#let titre(contenu) = underline(strong(contenu))
+#let titre(contenu) = strong(contenu)
 #let formatHeures(heures) = str(calc.round(heures, digits: 2))
 #let valeur(libelle, nombre) = grid(
   columns: (1fr, auto),
