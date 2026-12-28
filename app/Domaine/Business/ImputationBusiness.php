@@ -24,6 +24,7 @@ use App\Models\IndemniteCoursType;
 use App\Models\IndemniteExerciceType;
 use App\Models\IndemniteInterventionType;
 use App\Models\Intervention;
+use App\Models\Mutation;
 use App\Models\Sapeur;
 use App\Models\Travail;
 use App\Models\TravailType;
@@ -339,22 +340,21 @@ class ImputationBusiness
     }
 
     /**
-     * Index (année * 12 + mois) des mois touchés par la période de fonction, intersectée avec l'exercice.
+     * Index (année * 12 + mois) des mois touchés par la période de fonction, intersectée avec la mutation et l'exercice.
      * Tout mois entamé compte ; permet de cumuler plusieurs périodes sans compter deux fois le même mois.
      *
      * @return array<int, int>
      */
-    private static function moisActifs($debutFonction, $finFonction, $debutExercice, $finExercice): array
+    private static function moisActifs(array $periode, Mutation $mutation, $debutExercice, $finExercice): array
     {
-        $debutExerciceCarbon = Carbon::parse($debutExercice);
-        $finExerciceCarbon = Carbon::parse($finExercice);
+        $debut = Carbon::parse($periode['debut'])
+            ->max(Carbon::parse($mutation->incorporation))
+            ->max(Carbon::parse($debutExercice));
 
-        // Intersection des périodes
-        $debutFonctionCarbon = Carbon::parse($debutFonction);
-        $finFonctionCarbon = $finFonction ? Carbon::parse($finFonction) : null;
-
-        $debut = $debutFonctionCarbon->max($debutExerciceCarbon);
-        $fin = $finFonctionCarbon ? $finFonctionCarbon->min($finExerciceCarbon) : $finExerciceCarbon;
+        // Une période ou une mutation sans date de fin court jusqu'à la fin de l'exercice
+        $fin = Carbon::parse($finExercice)
+            ->min(Carbon::parse($periode['fin'] ?? $finExercice))
+            ->min(Carbon::parse($mutation->sortie ?? $finExercice));
 
         if ($debut->gt($fin)) {
             return [];
@@ -381,7 +381,7 @@ class ImputationBusiness
         // - Pour les indemnités mensuelles (UNITE_MOIS), calcule le nombre de mois réels d'activité (une écriture par période)
         // - Pour toutes les autres unités, la quantité configurée est proratisée aux mois d'activité (mois/12),
         //   toutes périodes de la fonction confondues (une seule écriture)
-        // - Prend uniquement les sapeurs actifs
+        // - Se limite aux périodes où le sapeur est incorporé (mutations sapeur ou civiles), même si sa fonction n'est pas terminée
 
         $fraisIndemnitesTypes = FraisIndemniteAnnuelType::with('fraisIndemniteAnnuels')->get();
 
@@ -439,6 +439,8 @@ class ImputationBusiness
             ])->groupBy('fonction_id'))
             ->all();
 
+        $mutationsParSapeur = Mutation::whereIn('sapeur_id', array_keys($sapeursGrouped))->get()->groupBy('sapeur_id');
+
         // Foreach indemnité annuelle
         $ecritures = [];
         foreach ($fraisIndemnitesTypes as $type) {
@@ -447,6 +449,8 @@ class ImputationBusiness
             $mapping = $type->fraisIndemniteAnnuels->keyBy('fonction_id')->all();
 
             foreach ($sapeursGrouped as $sapeurId => $periodesParFonction) {
+                $mutations = $mutationsParSapeur->get($sapeurId, collect())->toBase();
+
                 foreach ($periodesParFonction as $fonctionId => $periodes) {
                     if (!array_key_exists($fonctionId, $mapping)) {
                         continue;
@@ -455,9 +459,10 @@ class ImputationBusiness
                     $indemnite = $mapping[$fonctionId];
                     $tarif = $indemnite['montant'];
 
-                    // Mois d'activité de chaque période, intersectés avec l'exercice comptable
-                    $moisParPeriode = $periodes
-                        ->map(fn($periode) => self::moisActifs($periode['debut'], $periode['fin'], $debut, $fin));
+                    // Mois d'activité de chaque période, intersectés avec les mutations et l'exercice comptable
+                    $moisParPeriode = $periodes->map(fn($periode) => $mutations
+                        ->flatMap(fn($mutation) => self::moisActifs($periode, $mutation, $debut, $fin))
+                        ->unique());
 
                     if ($indemnite['type_unite_id'] === self::UNITE_MOIS) {
                         // Une écriture par période, au nombre de mois réels d'activité

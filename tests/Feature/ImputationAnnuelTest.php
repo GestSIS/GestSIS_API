@@ -7,6 +7,7 @@ use App\Models\Commune;
 use App\Models\Ecriture;
 use App\Models\ExerciceComptable;
 use App\Models\Localite;
+use App\Models\Mutation;
 use App\Models\Sapeur;
 use Exception;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -391,5 +392,89 @@ class ImputationAnnuelTest extends TestCase
 
         // Le nombre d'écritures doit être identique (écrasement, pas duplication)
         $this->assertEquals($nbEcritures1, $nbEcritures2);
+    }
+
+    /**
+     * Crée un sapeur Fourrier (fonction 5, 1100 CHF/an et 50 CHF/mois) dont la fonction n'a pas de date de fin,
+     * avec les mutations données, puis retourne ses écritures annuelles [an, mois].
+     */
+    private function imputerFourrierAvecMutations(array $mutations): array
+    {
+        $data = Sapeur::factory()->make()->toArray();
+        $data['incorporation'] = $mutations[0]['incorporation'];
+        $data['localite_id'] = $this->localiteId;
+        $data['nature'] = 0;
+        $sapeurId = $this->json('POST', '/api/v2/sapeurs', $data)->json('data.id');
+        $this->json('POST', "/api/v2/sapeurs/{$sapeurId}/fonctions", [
+            'fonction_id' => 5,
+            'debut' => "2015-01-01",
+            'fin' => null,
+            'remarque' => "Fonction jamais terminée"
+        ]);
+
+        Mutation::where('sapeur_id', $sapeurId)->delete();
+        foreach ($mutations as $mutation) {
+            Mutation::create($mutation + ['sapeur_id' => $sapeurId, 'nature' => 0, 'motif' => '', 'localite_id' => $this->localiteId]);
+        }
+
+        $this->json('POST', "/api/v2/imputation/annuel/3")->assertStatus(200);
+
+        $ecritures = Ecriture::where('sapeur_id', $sapeurId)
+            ->where('module', ImputationBusiness::ECRITURE_MODULE_FRAIS_INDEMNITE_ANNUEL)
+            ->get();
+
+        return [
+            $ecritures->where('type_unite_id', 3)->values(),
+            $ecritures->where('type_unite_id', 7)->where('tarif', 50)->values(),
+        ];
+    }
+
+    public function testImputationAnnuelIgnoreSapeurSortiAvantExercice()
+    {
+        [$annee, $mois] = $this->imputerFourrierAvecMutations([
+            ['incorporation' => '2015-01-01', 'sortie' => '2018-12-31'],
+        ]);
+
+        $this->assertCount(0, $annee);
+        $this->assertCount(0, $mois);
+    }
+
+    public function testImputationAnnuelLimiteeALaDateDeSortie()
+    {
+        [$annee, $mois] = $this->imputerFourrierAvecMutations([
+            ['incorporation' => '2015-01-01', 'sortie' => '2019-06-15'],
+        ]);
+
+        $this->assertCount(1, $annee);
+        $this->assertEquals(0.5, $annee[0]->quantite);
+        $this->assertEquals(550, $annee[0]->total);
+        $this->assertCount(1, $mois);
+        $this->assertEquals(6, $mois[0]->quantite);
+    }
+
+    public function testImputationAnnuelSortiePuisReincorporation()
+    {
+        // Actif janvier à mars, puis octobre à décembre comme civil
+        [$annee, $mois] = $this->imputerFourrierAvecMutations([
+            ['incorporation' => '2015-01-01', 'sortie' => '2019-03-31'],
+            ['incorporation' => '2019-10-01', 'sortie' => null, 'nature' => 1],
+        ]);
+
+        $this->assertCount(1, $annee);
+        $this->assertEquals(0.5, $annee[0]->quantite);
+        $this->assertCount(1, $mois);
+        $this->assertEquals(6, $mois[0]->quantite);
+    }
+
+    public function testImputationAnnuelMutationsSimultaneesNonCompteesDeuxFois()
+    {
+        [$annee, $mois] = $this->imputerFourrierAvecMutations([
+            ['incorporation' => '2015-01-01', 'sortie' => null],
+            ['incorporation' => '2019-01-01', 'sortie' => null, 'nature' => 1],
+        ]);
+
+        $this->assertEquals(1, $annee[0]->quantite);
+        $this->assertCount(1, $mois);
+        $this->assertEquals(12, $mois[0]->quantite);
     }
 }
