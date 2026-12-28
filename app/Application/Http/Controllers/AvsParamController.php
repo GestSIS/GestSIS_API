@@ -20,6 +20,9 @@ class AvsParamController extends Controller
         $data = $request->validate([
             'taux_avs' => 'required|numeric|gte:0|lte:1',
             'taux_ac' => 'required|numeric|gte:0|lte:1',
+            'taux_af' => 'required|numeric|gte:0|lte:1',
+            'taux_formation_professionnelle' => 'required|numeric|gte:0|lte:1',
+            'taux_frais_administration' => 'required|numeric|gte:0|lte:1',
             'franchise_avs' => 'required|numeric|gte:0',
             'franchise_imposition' => 'required|numeric|gte:0',
             'franchise_imposition_cantonale' => 'required|numeric|gte:0',

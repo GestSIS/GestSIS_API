@@ -120,6 +120,9 @@ class PaiementBusiness
         $decompte->date = $date;
         $decompte->avs_total = 0;
         $decompte->ac_total = 0;
+        $decompte->af_total = 0;
+        $decompte->formation_professionnelle_total = 0;
+        $decompte->frais_administration_avs_total = 0;
         $decompte->a_payer_total = 0;
         $decompte->a_facturer_total = 0;
         $decompte->total = 0;
@@ -140,6 +143,8 @@ class PaiementBusiness
         }
 
         Ecriture::whereIn('id', $ecrituresAPayer->pluck('id'))->update(['decompte_id' => $decompte->id]);
+        // Salaire soumis à l'AVS sur toute l'année, base des cotisations patronales
+        $subjectBase = 0.0;
         // Les écritures reçues sont aussi marquées payées, pour qu'un nouveau décompte avec la même liste ne les reprenne pas
         $ecrituresAPayer->each(fn($ecriture) => $ecriture->decompte_id = $decompte->id);
 
@@ -165,7 +170,17 @@ class PaiementBusiness
                 $solde_imposable = max($total['solde_a_percevoir'] + $total['solde_percue'] - $avsParam->franchise_imposition, 0.0);
                 $total_imposable = $solde_imposable + $total['indemnite_a_percevoir'] + $total['indemnite_percue'];
 
-                if ($total_imposable >= $avsParam->franchise_avs || ($sapeursCotisationAvs[$key] ?? false)) {
+                $subjectToAvs = $total_imposable >= $avsParam->franchise_avs || ($sapeursCotisationAvs[$key] ?? false);
+
+                // Une correction négative fait repasser la personne sous la franchise : plus aucun salaire n'est soumis,
+                // toutes les cotisations déjà retenues lui sont rendues
+                $isCorrection = $total['solde_a_percevoir'] + $total['indemnite_a_percevoir'] < 0;
+                if (!$subjectToAvs && $isCorrection && $total['avs_ac_cotise'] > 0) {
+                    $total_imposable = 0.0;
+                    $subjectToAvs = true;
+                }
+
+                if ($subjectToAvs) {
                     $avs = ImputationBusiness::arrondi_5_centimes(
                         ImputationBusiness::arrondi_5_centimes($total_imposable * ($avsParam->taux_avs / 2.0))
                         - (($total['avs_ac_cotise'] / $tauxParitaireAvsAc) * ($avsParam->taux_avs / 2.0))
@@ -180,6 +195,10 @@ class PaiementBusiness
                     $decompte->avs_total += $avs * 2;
                     $decompte->ac_total += $ac * 2;
                     $totaux[$key]['avs_ac_a_cotiser'] = $avs + $ac;
+                    $subjectBase += $total_imposable;
+                } elseif ($total['avs_ac_cotise'] > 0) {
+                    // Cotisations retenues précédemment et conservées : ce salaire reste soumis
+                    $subjectBase += $total['avs_ac_cotise'] / $tauxParitaireAvsAc;
                 }
             }
         }
@@ -243,8 +262,8 @@ class PaiementBusiness
                     $decompte->a_facturer_total += $totalFinal;
                 }
 
-                // Génération écriture AVS/AC pour le sapeur
-                if ($deduction && $total['avs_ac_a_cotiser'] > 0.0) {
+                // Génération écriture AVS/AC pour le sapeur (montant négatif : cotisations rendues)
+                if ($deduction && round($total['avs_ac_a_cotiser'], 2) !== 0.0) {
                     $ecritureAvsGlobale['tarif'] += $total['avs_ac_a_cotiser'] * 2;
                     $ecritureAvsGlobale['total'] += $total['avs_ac_a_cotiser'] * 2;
 
@@ -282,6 +301,36 @@ class PaiementBusiness
         if ($deduction && round($ecritureAvsGlobale['total'], 2) !== 0.0) {
             $decompte->total += $ecritureAvsGlobale['total'];
             $ecritureAvsAc[] = $ecritureAvsGlobale;
+        }
+
+        // Cotisations patronales payées par l'employeur seul, sur le compte des cotisations AVS/AC
+        if ($deduction) {
+            // Même rattrapage que la retenue AVS/AC : dû sur toute l'année, moins ce que les décomptes précédents contiennent déjà
+            $decomptesPrecedents = Decompte::where('exercice_comptable_id', $exerciceComptableId)->whereKeyNot($decompte->id)->get();
+            $decompte->af_total = ImputationBusiness::arrondi_5_centimes($subjectBase * $avsParam->taux_af)
+                - $decomptesPrecedents->sum('af_total');
+            $decompte->formation_professionnelle_total = ImputationBusiness::arrondi_5_centimes($subjectBase * $avsParam->taux_formation_professionnelle)
+                - $decomptesPrecedents->sum('formation_professionnelle_total');
+            // Frais calculés sur les cotisations AVS/AI/APG (parts employé et employeur), pas sur le salaire
+            $decompte->frais_administration_avs_total = ImputationBusiness::arrondi_5_centimes($subjectBase * $avsParam->taux_avs * $avsParam->taux_frais_administration)
+                - $decomptesPrecedents->sum('frais_administration_avs_total');
+
+            $cotisationsPatronales = [
+                'Allocations familiales' => $decompte->af_total,
+                'Formation professionnelle' => $decompte->formation_professionnelle_total,
+                "Frais d'administration AVS" => $decompte->frais_administration_avs_total,
+            ];
+            foreach ($cotisationsPatronales as $cotisation => $amount) {
+                if (round((float) $amount, 2) !== 0.0) {
+                    $ecritureAvsAc[] = [
+                        ...$ecritureAvsGlobale,
+                        'designation' => "$designation - $cotisation",
+                        'tarif' => $amount,
+                        'total' => $amount,
+                    ];
+                    $decompte->total += $amount;
+                }
+            }
         }
         $decompte->save();
         Ecriture::insert($ecritureAvsAc);

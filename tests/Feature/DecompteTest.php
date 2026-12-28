@@ -6,6 +6,7 @@ use App\Domaine\Business\ImputationBusiness;
 use App\Domaine\Business\PaiementBusiness;
 use App\Domaine\Exceptions\ArrayException;
 use App\Models\AvsParam;
+use App\Models\Decompte;
 use App\Models\Ecriture;
 use App\Models\Sapeur;
 use App\Models\SisParam;
@@ -1003,7 +1004,7 @@ class DecompteTest extends TestCase
 
         $decompte = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test', 2, Carbon::today(), 1);
 
-        $this->assertEquals('311.50', $decompte->fresh()->cotisations_patronales_total);
+        $this->assertCotisationsPatronales(['275.00', '10.00', '26.50'], $decompte);
         // 9360 + 1000 versés + 1280 cotisations AVS/AC complètes + 311.50 cotisations patronales
         $this->assertEquals('11951.50', $decompte->fresh()->total);
         $cotisations = Ecriture::where('decompte_id', $decompte->id)
@@ -1035,9 +1036,50 @@ class DecompteTest extends TestCase
         $this->insererIndemnites([1 => 2000, 2 => 1000]);
         $decompte2 = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test 2', 2, Carbon::today(), 1);
 
-        $this->assertEquals('311.50', $decompte1->fresh()->cotisations_patronales_total);
+        $this->assertCotisationsPatronales(['275.00', '10.00', '26.50'], $decompte1);
         // Base : 2000 (sapeur 1) + 3000 (le sapeur 2 franchit la franchise, toute l'année devient soumise)
-        $this->assertEquals('155.75', $decompte2->fresh()->cotisations_patronales_total);
+        $this->assertCotisationsPatronales(['137.50', '5.00', '13.25'], $decompte2);
+    }
+
+    /**
+     * Des taux saisis après un premier décompte : le suivant rattrape toute l'année, une seule fois
+     */
+    public function testDecompteRattrapeLesCotisationsPatronalesManquantes()
+    {
+        $this->parametresCotisationsPatronales();
+        AvsParam::first()->update(['taux_af' => 0, 'taux_formation_professionnelle' => 0, 'taux_frais_administration' => 0]);
+        $this->insererIndemnites([1 => 10000]);
+        $decompte1 = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test 1', 2, Carbon::today(), 1);
+
+        $this->parametresCotisationsPatronales();
+        $this->insererIndemnites([1 => 2000]);
+        $decompte2 = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test 2', 2, Carbon::today(), 1);
+        $this->insererIndemnites([1 => 1000]);
+        $decompte3 = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test 3', 2, Carbon::today(), 1);
+
+        $this->assertCotisationsPatronales(['0.00', '0.00', '0.00'], $decompte1);
+        // Base : 12000, dont 10000 du premier décompte
+        $this->assertCotisationsPatronales(['330.00', '12.00', '31.80'], $decompte2);
+        $this->assertCotisationsPatronales(['27.50', '1.00', '2.65'], $decompte3);
+    }
+
+    /**
+     * Une correction négative rend les cotisations AVS/AC et patronales
+     */
+    public function testDecompteCorrectionRendLesCotisations()
+    {
+        $this->parametresCotisationsPatronales();
+        $this->insererIndemnites([1 => 10000]);
+        PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test 1', 2, Carbon::today(), 1);
+
+        $this->insererIndemnites([1 => -10000]);
+        $correction = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test 2', 2, Carbon::today(), 1);
+
+        $this->assertCotisationsPatronales(['-275.00', '-10.00', '-26.50'], $correction);
+        // 10000 - 640 de retenue AVS/AC : seul le net versé est à réclamer
+        $paiement = $correction->paiements()->where('sapeur_id', 1)->first();
+        $this->assertEquals([-640, -9360], [$paiement->avs_ac, $paiement->total]);
+        $this->assertEquals(0, Ecriture::where('exercice_comptable_id', 2)->where('module', ImputationBusiness::ECRITURE_MODULE_AVS)->sum('total'));
     }
 
     /**
@@ -1051,11 +1093,14 @@ class DecompteTest extends TestCase
             'franchise_avs' => 2500,
             'franchise_imposition' => 5400,
             'franchise_imposition_cantonale' => 8000,
+            'taux_af' => 0,
+            'taux_formation_professionnelle' => 0,
+            'taux_frais_administration' => 0,
         ]);
         $this->insererIndemnites([1 => 10000, 2 => 1000]);
         $decompte = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test', 2, Carbon::today(), 1);
 
-        $this->assertEquals('0.00', $decompte->fresh()->cotisations_patronales_total);
+        $this->assertCotisationsPatronales(['0.00', '0.00', '0.00'], $decompte);
         // Seule l'écriture des cotisations AVS/AC complètes
         $this->assertSame(1, Ecriture::where('decompte_id', $decompte->id)->whereNull('sapeur_id')->count());
 
@@ -1063,8 +1108,17 @@ class DecompteTest extends TestCase
         $this->insererIndemnites([1 => 1000]);
         $decompteSansDeduction = PaiementBusiness::creerDecompte(Ecriture::where('exercice_comptable_id', 2)->get(), 'test', 2, Carbon::today(), 0);
 
-        $this->assertEquals('0.00', $decompteSansDeduction->fresh()->cotisations_patronales_total);
+        $this->assertCotisationsPatronales(['0.00', '0.00', '0.00'], $decompteSansDeduction);
         $this->assertSame(0, Ecriture::where('decompte_id', $decompteSansDeduction->id)->whereNull('sapeur_id')->count());
+    }
+
+    /**
+     * @param array<int, string> $expected allocations familiales, formation professionnelle, frais d'administration AVS
+     */
+    private function assertCotisationsPatronales(array $expected, Decompte $decompte): void
+    {
+        $decompte = $decompte->fresh();
+        $this->assertSame($expected, [$decompte->af_total, $decompte->formation_professionnelle_total, $decompte->frais_administration_avs_total]);
     }
 
     private function parametresCotisationsPatronales(): void
