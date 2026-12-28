@@ -6,7 +6,6 @@ use App\Domaine\Business\ImputationBusiness;
 use App\Models\Ecriture;
 use App\Models\ExerciceComptable;
 use App\Models\Fonction;
-use App\Models\FonctionSapeur;
 use App\Models\Mutation;
 use App\Models\Sapeur;
 use App\Support\Sis;
@@ -43,7 +42,7 @@ class DbsIndemnitesAnnuellesInactifsTest extends TestCase
     /**
      * Personne avec 1200 CHF d'indemnité annuelle pour l'exercice 3 (2019).
      */
-    private function creerPersonne(string $nom, array $mutations, ?string $finFonction = null): void
+    private function creerPersonne(string $nom, array $mutations): void
     {
         $exercice = ExerciceComptable::findOrFail(3);
         $fonction = Fonction::findOrFail(5);
@@ -52,7 +51,6 @@ class DbsIndemnitesAnnuellesInactifsTest extends TestCase
         foreach ($mutations as $mutation) {
             Mutation::create($mutation + ['sapeur_id' => $sapeur->id, 'nature' => 0, 'motif' => '', 'localite_id' => 1]);
         }
-        FonctionSapeur::insert(['sapeur_id' => $sapeur->id, 'fonction_id' => $fonction->id, 'debut' => '2015-01-01', 'fin' => $finFonction, 'remarque' => '']);
         Ecriture::create([
             'designation' => "Indemnité annuelle ({$fonction->nom})",
             'tarif' => 1200,
@@ -75,37 +73,36 @@ class DbsIndemnitesAnnuellesInactifsTest extends TestCase
         return collect(explode("\n", Artisan::output()))->first(fn ($ligne) => str_contains($ligne, $nom));
     }
 
-    public function testListeUnePersonneSortieAvantExercice(): void
+    public function testListeUnePersonneInactiveDurantToutExercice(): void
     {
         $this->creerPersonne('Zzsortie', [['incorporation' => '2015-01-01', 'sortie' => '2018-12-31']]);
 
-        $this->assertMatchesRegularExpression("/2019 .*2018-12-31 .* 0\/12 .* 1'200\.00 .* 0\.00 .* 1'200\.00 /", $this->ligne('Zzsortie'));
+        $this->assertMatchesRegularExpression("/ 2019 .* 2018-12-31 .* 1'200\.00 .* 0\.00 /", $this->ligne('Zzsortie'));
     }
 
-    public function testListeMemeSiLaFonctionAEteTermineeEnsuite(): void
+    public function testListeUnePersonneReincorporeeApresExercice(): void
     {
-        $this->creerPersonne('Zzterminee', [['incorporation' => '2015-01-01', 'sortie' => '2018-12-31']], '2018-12-31');
+        $this->creerPersonne('Zzretour', [
+            ['incorporation' => '2015-01-01', 'sortie' => '2018-06-30'],
+            ['incorporation' => '2020-01-01', 'sortie' => null],
+        ]);
 
-        $this->assertMatchesRegularExpression("/ 0\/12 .* 1'200\.00 .* 0\.00 .* 1'200\.00 /", $this->ligne('Zzterminee'));
+        $this->assertMatchesRegularExpression("/ 2019 .* 2018-06-30 .* 1'200\.00 /", $this->ligne('Zzretour'));
     }
 
-    public function testEstimeLeTropPercuEnCasDeSortieEnCoursAnnee(): void
-    {
-        $this->creerPersonne('Zzpartielle', [['incorporation' => '2015-01-01', 'sortie' => '2019-06-15']]);
-
-        $this->assertMatchesRegularExpression("/ 6\/12 .* 1'200\.00 .* 0\.00 .* 600\.00 /", $this->ligne('Zzpartielle'));
-    }
-
-    public function testIgnoreLesPersonnesActives(): void
+    public function testIgnoreLesPersonnesActivesDurantExercice(): void
     {
         $this->creerPersonne('Zzsapeur', [['incorporation' => '2015-01-01', 'sortie' => null]]);
+        $this->creerPersonne('Zzpartielle', [['incorporation' => '2015-01-01', 'sortie' => '2019-01-01']]);
+        $this->creerPersonne('Zzincorpore', [['incorporation' => '2019-12-31', 'sortie' => null]]);
         $this->creerPersonne('Zzcivil', [
             ['incorporation' => '2015-01-01', 'sortie' => '2018-12-31'],
             ['incorporation' => '2019-01-01', 'sortie' => null, 'nature' => 1],
         ]);
 
-        $this->assertNull($this->ligne('Zzsapeur'));
-        $this->assertNull($this->ligne('Zzcivil'));
+        foreach (['Zzsapeur', 'Zzpartielle', 'Zzincorpore', 'Zzcivil'] as $nom) {
+            $this->assertNull($this->ligne($nom));
+        }
     }
 
     public function testRefuseUnSisInconnu(): void

@@ -345,7 +345,7 @@ class ImputationBusiness
      *
      * @return array<int, int>
      */
-    public static function moisActifs(array $periode, Mutation $mutation, $debutExercice, $finExercice): array
+    private static function moisActifs(array $periode, Mutation $mutation, $debutExercice, $finExercice): array
     {
         $debut = Carbon::parse($periode['debut'])
             ->max(Carbon::parse($mutation->incorporation))
