@@ -13,36 +13,44 @@ use App\Models\Sapeur;
 use App\Models\SisParam;
 use App\Models\StatFederal;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class StatistiqueBusiness
 {
     /**
      * Chiffres du formulaire 103 « Statistiques sapeurs-pompiers » de l'ECA Jura.
      *
-     * L'effectif est celui du dernier jour de l'exercice : sapeurs incorporés ce jour-là (sans les civils),
-     * avec leur grade le plus élevé obtenu jusque-là.
+     * L'effectif est celui du 31 décembre de l'année de l'exercice : sapeurs incorporés ce jour-là (sans les civils
+     * ni les jeunes sapeurs-pompiers), avec leur grade le plus élevé obtenu jusque-là.
      *
      * @return array<string, mixed>
      */
     public static function donneesFormulaireEca(int $exerciceComptableId): array
     {
         $exercice = ExerciceComptable::findOrFail($exerciceComptableId);
+        $finAnnee = "{$exercice->annee}-12-31";
 
         $sapeurIds = Mutation::where('nature', SapeurBusiness::NATURE_SAPEUR)
-            ->where('incorporation', '<=', $exercice->fin)
-            ->where(fn($query) => $query->whereNull('sortie')->orWhere('sortie', '>=', $exercice->fin))
+            ->where('incorporation', '<=', $finAnnee)
+            ->where(fn($query) => $query->whereNull('sortie')->orWhere('sortie', '>=', $finAnnee))
             ->distinct()
             ->pluck('sapeur_id');
 
-        $civilites = Sapeur::whereIn('id', $sapeurIds)->pluck('civilite_id')->countBy();
-
-        $groupes = GradeSapeur::whereIn('sapeur_id', $sapeurIds)
-            ->where('date', '<=', $exercice->fin)
+        $grades = GradeSapeur::whereIn('sapeur_id', $sapeurIds)
+            ->where('date', '<=', $finAnnee)
             ->join('grades', 'grades.id', '=', 'grade_sapeur.grade_id')
             ->orderByDesc('grades.tri')
-            ->get(['grade_sapeur.sapeur_id', 'grades.groupe'])
-            ->unique('sapeur_id')
-            ->countBy('groupe');
+            ->get(['grade_sapeur.sapeur_id', 'grades.groupe', 'grades.designation', 'grades.abreviation'])
+            ->unique('sapeur_id');
+
+        // Les jeunes sapeurs-pompiers ne font pas partie de l'effectif
+        [$gradesJsp, $grades] = $grades->partition(
+            fn($grade) => Str::startsWith(Str::lower($grade->abreviation), 'jsp') || Str::is('jeune*sapeur*', $grade->designation, true)
+        );
+        $sapeurIds = $sapeurIds->diff($gradesJsp->pluck('sapeur_id'));
+
+        $groupes = $grades->countBy('groupe');
+        $civilites = Sapeur::whereIn('id', $sapeurIds)->pluck('civilite_id')->countBy();
 
         $heuresParIntervention = DB::table('intervention_sapeur')
             ->selectRaw('intervention_id, SUM(TIMESTAMPDIFF(MINUTE, debut, fin)) / 60 AS heures')

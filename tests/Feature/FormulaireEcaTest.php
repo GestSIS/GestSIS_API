@@ -46,7 +46,7 @@ class FormulaireEcaTest extends TestCase
         GradeSapeur::factory()->create(['sapeur_id' => $sapeur->id, 'grade_id' => $grade->id, 'date' => $date]);
     }
 
-    public function testEffectifAuDernierJourDeLExercice(): void
+    public function testEffectifAu31DecembreDeLAnnee(): void
     {
         $officier = $this->creerSapeur(1);
         $this->promouvoir($officier, Grade::GROUPE_SOUS_OFFICIER, 50, '1948-01-01');
@@ -74,6 +74,33 @@ class FormulaireEcaTest extends TestCase
             'sous_officiers' => 1,
             'instructeurs' => 1,
         ], StatistiqueBusiness::donneesFormulaireEca($this->exercice->id)['effectif']);
+    }
+
+    public function testEffectifAu31DecembreMemeSiLExerciceFinitAvant(): void
+    {
+        $this->exercice->update(['debut' => '1949-12-01', 'fin' => '1950-11-30']);
+        $this->creerSapeur(1, '1950-12-15');
+        $this->promouvoir($this->creerSapeur(2, null, 0, '1950-12-10'), Grade::GROUPE_OFFICIER, 90, '1950-12-20');
+
+        $effectif = StatistiqueBusiness::donneesFormulaireEca($this->exercice->id)['effectif'];
+
+        $this->assertSame([1, 1, 1], [$effectif['total'], $effectif['femmes'], $effectif['officiers']]);
+    }
+
+    public function testExclutLesJeunesSapeursPompiers(): void
+    {
+        $jsp = Grade::factory()->create(['designation' => 'Jeunes sapeurs-pompiers', 'abreviation' => 'JSP', 'groupe' => Grade::GROUPE_SAPEUR, 'tri' => 50]);
+        $jspRouge = Grade::factory()->create(['designation' => 'JSP Rouge', 'abreviation' => 'JSP-R', 'groupe' => Grade::GROUPE_SAPEUR, 'tri' => 40]);
+        $ancienJsp = $this->creerSapeur(1);
+        foreach ([[$this->creerSapeur(1), $jsp], [$this->creerSapeur(2), $jspRouge], [$ancienJsp, $jsp]] as [$sapeur, $grade]) {
+            GradeSapeur::factory()->create(['sapeur_id' => $sapeur->id, 'grade_id' => $grade->id, 'date' => '1948-01-01']);
+        }
+        // Passé sapeur entre-temps : compte dans l'effectif
+        $this->promouvoir($ancienJsp, Grade::GROUPE_SAPEUR, 65, '1949-06-01');
+
+        $effectif = StatistiqueBusiness::donneesFormulaireEca($this->exercice->id)['effectif'];
+
+        $this->assertSame([1, 1, 0], [$effectif['total'], $effectif['hommes'], $effectif['femmes']]);
     }
 
     public function testInterventionsEtSauvetages(): void
